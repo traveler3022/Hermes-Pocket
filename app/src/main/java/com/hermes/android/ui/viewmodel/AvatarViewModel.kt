@@ -101,6 +101,8 @@ class AvatarViewModel @Inject constructor(
     val clipBusy: StateFlow<Boolean> = _clipBusy.asStateFlow()
 
     private val thumbLane = Semaphore(3)
+    private val inFlightThumbs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val failedThumbs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private val _pendingClip = MutableStateFlow<PendingClipSelection?>(null)
     val pendingClip: StateFlow<PendingClipSelection?> = _pendingClip.asStateFlow()
@@ -275,6 +277,7 @@ class AvatarViewModel @Inject constructor(
 
     fun loadHermesPets(force: Boolean = false) {
         if (_galleryLoading.value && !force) return
+        if (force) failedThumbs.clear()
         viewModelScope.launch {
             _galleryLoading.value = true
             try {
@@ -291,14 +294,21 @@ class AvatarViewModel @Inject constructor(
         }
     }
 
-    fun loadPetThumb(entry: PetGalleryEntry) {
-        if (entry.slug in _thumbs.value) return
-        viewModelScope.launch {
-            val bytes = thumbLane.withPermit {
-                if (entry.slug in _thumbs.value) return@withPermit null
+    suspend fun loadPetThumb(entry: PetGalleryEntry) {
+        if (entry.slug in _thumbs.value || entry.slug in failedThumbs) return
+        val bytes = thumbLane.withPermit {
+            if (entry.slug in _thumbs.value || entry.slug in failedThumbs) return@withPermit null
+            if (!inFlightThumbs.add(entry.slug)) return@withPermit null
+            try {
                 pets.thumb(entry.slug, entry.spritesheetUrl)
-            } ?: return@launch
+            } finally {
+                inFlightThumbs.remove(entry.slug)
+            }
+        }
+        if (bytes != null) {
             _thumbs.update { it + (entry.slug to bytes) }
+        } else if (entry.slug !in _thumbs.value && entry.slug !in inFlightThumbs) {
+            failedThumbs.add(entry.slug)
         }
     }
 

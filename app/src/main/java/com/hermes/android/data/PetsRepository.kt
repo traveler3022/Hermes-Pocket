@@ -213,6 +213,7 @@ class PetsRepository @Inject constructor(
             thumbCache[slug] = bytes
             bytes
         }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
             Timber.d(it, "pet.thumb failed for $slug")
         }.getOrNull()
     }

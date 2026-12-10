@@ -487,7 +487,7 @@ internal fun HermesPetGalleryRow(
     isPetSourceActive: Boolean,
     thumbs: Map<String, ByteArray>,
     busy: Boolean,
-    onLoadThumb: (PetGalleryEntry) -> Unit,
+    onLoadThumb: suspend (PetGalleryEntry) -> Unit,
     onSelectPet: (String) -> Unit,
 ) {
     Row(
