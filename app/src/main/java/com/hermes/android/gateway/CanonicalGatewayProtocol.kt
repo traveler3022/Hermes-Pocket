@@ -471,7 +471,17 @@ internal class CanonicalGatewayProtocol(
         rawSend: suspend (String, Map<String, JsonElement>, Boolean) -> JsonElement,
     ): JsonElement {
         val sid = params["session_id"].sessionIdOrNull() ?: return rawSend(GatewayMethods.SESSION_DELETE, params, false)
-        val res = mutate(sid, profile, "delete", emptyMap(), withGeneration = false, rawSend = rawSend)
+        // persistence/sqlite/authority/_mutation.py:56 requires expected_generation for delete.
+        // Skip priming cold sessions: rev=0/gen=0 returns fresh fences in error.data for retry.
+        val res = mutate(
+            sessionId = sid,
+            profile = profile,
+            operation = "delete",
+            payload = emptyMap(),
+            withGeneration = true,
+            primeIfMissing = false,
+            rawSend = rawSend,
+        )
         val owner = OwnerKey(canonicalProfile(profile), sid)
         revisions.remove(owner)
         generations.remove(owner)
@@ -666,10 +676,27 @@ internal class CanonicalGatewayProtocol(
         currentSessionId: String?,
         rawSend: suspend (String, Map<String, JsonElement>, Boolean) -> JsonElement,
     ): JsonElement {
-        if ("session_id" in params || currentSessionId.isNullOrBlank()) {
+        if ("session_id" in params) {
             return rawSend(GatewayMethods.SHELL_EXEC, params, false)
         }
-        return rawSend(GatewayMethods.SHELL_EXEC, params + ("session_id" to JsonPrimitive(currentSessionId)), false)
+        val profile = params["profile"].asText()
+        val profKey = canonicalProfile(profile)
+        val targetSid = currentSessionId?.takeIf { it.isNotBlank() }
+            ?: subscriptions.keys.firstOrNull { it.profile == profKey }?.sessionId
+            ?: runCatching {
+                val listParams = buildMap<String, JsonElement> {
+                    put("scope", JsonPrimitive("live"))
+                    put("limit", JsonPrimitive(1))
+                    if (!profile.isNullOrBlank()) put("profile", JsonPrimitive(profile))
+                }
+                extractSessions(rawSend(GatewayMethods.SESSION_LIST, listParams, false))
+                    .firstOrNull()
+                    ?.let { it["session_id"].sessionIdOrNull() ?: it["id"].sessionIdOrNull() }
+            }.getOrNull()
+        if (targetSid.isNullOrBlank()) {
+            return rawSend(GatewayMethods.SHELL_EXEC, params, false)
+        }
+        return rawSend(GatewayMethods.SHELL_EXEC, params + ("session_id" to JsonPrimitive(targetSid)), false)
     }
 
     // ── shared mutation + fence handling ───────────────────────────────────
@@ -680,10 +707,11 @@ internal class CanonicalGatewayProtocol(
         operation: String,
         payload: Map<String, JsonElement>,
         withGeneration: Boolean,
+        primeIfMissing: Boolean = true,
         rawSend: suspend (String, Map<String, JsonElement>, Boolean) -> JsonElement,
     ): JsonElement {
         val owner = OwnerKey(canonicalProfile(profile), sessionId)
-        if (withGeneration && (revisions[owner] == null || generations[owner] == null)) {
+        if (withGeneration && primeIfMissing && (revisions[owner] == null || generations[owner] == null)) {
             primeFences(sessionId, profile, rawSend)
         }
 

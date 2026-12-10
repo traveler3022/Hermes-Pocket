@@ -214,6 +214,7 @@ class CanonicalGatewayProtocolTest {
                     errorData = buildJsonObject {
                         put("reason", "revision_conflict")
                         put("revision", 7)
+                        put("execution_generation", 2)
                     },
                 )
             }
@@ -221,15 +222,46 @@ class CanonicalGatewayProtocolTest {
                 put("session_id", "old-chat")
                 put("operation", "delete")
                 put("revision", 8)
+                put("execution_generation", 2)
             }
         }
 
         assertEquals(2, calls.size)
         assertEquals(GatewayMethods.SESSION_MUTATE, calls[0].method)
         assertEquals(0L, calls[0].params["expected_revision"]?.jsonPrimitive?.longOrNull)
+        assertEquals(0L, calls[0].params["expected_generation"]?.jsonPrimitive?.longOrNull)
         assertEquals("delete", calls[0].params["operation"]?.jsonPrimitive?.contentOrNull)
         assertEquals(7L, calls[1].params["expected_revision"]?.jsonPrimitive?.longOrNull)
+        assertEquals(2L, calls[1].params["expected_generation"]?.jsonPrimitive?.longOrNull)
         assertEquals("req-2", calls[1].params["request_id"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `shell exec borrows a live session id when no current session is open`() = runTest {
+        val proto = canonicalProtocol()
+        val calls = mutableListOf<WireCall>()
+
+        val res = proto.execute(
+            method = GatewayMethods.SHELL_EXEC,
+            params = mapOf("command" to JsonPrimitive("echo hi")),
+            currentSessionId = null,
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            if (m == GatewayMethods.SESSION_LIST) {
+                buildJsonObject {
+                    put("sessions", buildJsonArray { add(buildJsonObject { put("id", "live-9") }) })
+                }
+            } else {
+                buildJsonObject { put("stdout", "hi\n"); put("stderr", ""); put("code", 0) }
+            }
+        } as JsonObject
+
+        assertEquals(2, calls.size)
+        assertEquals(GatewayMethods.SESSION_LIST, calls[0].method)
+        assertEquals("live", calls[0].params["scope"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(GatewayMethods.SHELL_EXEC, calls[1].method)
+        assertEquals("live-9", calls[1].params["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(0, res["code"]?.jsonPrimitive?.intOrNull)
     }
 
     @Test
