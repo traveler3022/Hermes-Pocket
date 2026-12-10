@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.UUID
 import javax.inject.Inject
 
@@ -92,6 +94,12 @@ class AvatarViewModel @Inject constructor(
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    /** Dedicated spinner flag for OwnClip import/commit so preset/pet taps never pop a modal dialog. */
+    private val _clipBusy = MutableStateFlow(false)
+    val clipBusy: StateFlow<Boolean> = _clipBusy.asStateFlow()
+
+    private val thumbLane = Semaphore(3)
 
     private val _pendingClip = MutableStateFlow<PendingClipSelection?>(null)
     val pendingClip: StateFlow<PendingClipSelection?> = _pendingClip.asStateFlow()
@@ -189,9 +197,9 @@ class AvatarViewModel @Inject constructor(
     }
 
     fun importOwnClip(uri: Uri, mood: AgentMood?) {
-        if (_busy.value) return
+        if (_clipBusy.value) return
         viewModelScope.launch {
-            _busy.value = true
+            _clipBusy.value = true
             try {
                 when (val outcome = store.importOwnClip(uri)) {
                     is OwnClipImportResult.Ready -> _pendingClip.value = PendingClipSelection(outcome.pending, mood)
@@ -199,21 +207,21 @@ class AvatarViewModel @Inject constructor(
                     is OwnClipImportResult.Failed -> _events.tryEmit(Event.ClipUnreadable)
                 }
             } finally {
-                _busy.value = false
+                _clipBusy.value = false
             }
         }
     }
 
     fun confirmOwnClip() {
         val current = _pendingClip.value ?: return
-        if (_busy.value) return
+        if (_clipBusy.value) return
         viewModelScope.launch {
-            _busy.value = true
+            _clipBusy.value = true
             try {
                 store.adoptOwnClip(current.pending, current.mood)
                 _pendingClip.value = null
             } finally {
-                _busy.value = false
+                _clipBusy.value = false
             }
         }
     }
@@ -289,7 +297,10 @@ class AvatarViewModel @Inject constructor(
     fun loadPetThumb(entry: PetGalleryEntry) {
         if (entry.slug in _thumbs.value) return
         viewModelScope.launch {
-            val bytes = pets.thumb(entry.slug, entry.spritesheetUrl) ?: return@launch
+            val bytes = thumbLane.withPermit {
+                if (entry.slug in _thumbs.value) return@withPermit null
+                pets.thumb(entry.slug, entry.spritesheetUrl)
+            } ?: return@launch
             _thumbs.update { it + (entry.slug to bytes) }
         }
     }

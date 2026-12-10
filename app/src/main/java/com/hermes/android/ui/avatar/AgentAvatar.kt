@@ -377,32 +377,45 @@ fun AgentAvatar(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.size(size),
                     )
-                    val motionRes = if (own == null && moodOwn == null) current.defaultMotion() else null
-                    if (motionRes != null) {
-                        val context = LocalContext.current
-                        key(motionRes) {
-                            LoopingClip(key = "raw:$motionRes", modifier = Modifier.size(size)) { player ->
-                                context.resources.openRawResourceFd(motionRes).use { fd ->
-                                    player.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (moodOwn != null) {
-                key(moodOwn.key) {
-                    LoopingClip(key = moodOwn.key, modifier = Modifier.size(size)) { player ->
-                        player.setDataSource(moodOwn.path)
-                    }
                 }
             }
         }
-        // A global user clip stays outside the mood crossfade so it keeps looping continuously.
-        if (own != null && state.resolveOwnMoodClip(mood).first == null) {
-            key(own.key) {
-                LoopingClip(key = own.key, modifier = Modifier.size(size)) { player ->
-                    player.setDataSource(own.path)
+
+        // Keep at most ONE active MediaPlayer outside Crossfade so overlapping mood fades
+        // never race two TextureViews/MediaPlayers or tear down shared clips on mood switches.
+        val activeMoodClip = state.resolveOwnMoodClip(mood).first
+        val isBuiltInDefault = petSprite == null &&
+            customBitmap == null &&
+            state.preset == null &&
+            (state.preferBuiltIn || serverBitmap == null)
+        val builtInMotionRes = if (isBuiltInDefault && own == null && activeMoodClip == null) {
+            mood.defaultMotion()
+        } else {
+            null
+        }
+        when {
+            activeMoodClip != null -> {
+                key(activeMoodClip.key) {
+                    LoopingClip(key = activeMoodClip.key, modifier = Modifier.size(size)) { player ->
+                        player.setDataSource(activeMoodClip.path)
+                    }
+                }
+            }
+            own != null -> {
+                key(own.key) {
+                    LoopingClip(key = own.key, modifier = Modifier.size(size)) { player ->
+                        player.setDataSource(own.path)
+                    }
+                }
+            }
+            builtInMotionRes != null -> {
+                val context = LocalContext.current
+                key(builtInMotionRes) {
+                    LoopingClip(key = "raw:$builtInMotionRes", modifier = Modifier.size(size)) { player ->
+                        context.resources.openRawResourceFd(builtInMotionRes).use { fd ->
+                            player.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
+                        }
+                    }
                 }
             }
         }
@@ -478,12 +491,15 @@ fun PetSpriteCanvas(
     }
 
     Canvas(modifier = modifier) {
-        val fw = sheet.frameW.coerceAtLeast(1)
-        val fh = sheet.frameH.coerceAtLeast(1)
+        if (bitmap.width <= 0 || bitmap.height <= 0 || size.width <= 0f || size.height <= 0f) return@Canvas
+        val fw = sheet.frameW.coerceIn(1, bitmap.width)
+        val fh = sheet.frameH.coerceIn(1, bitmap.height)
         val maxCols = (bitmap.width / fw).coerceAtLeast(1)
         val maxRows = (bitmap.height / fh).coerceAtLeast(1)
         val safeFrame = frame.coerceIn(0, maxCols - 1)
         val safeRow = row.coerceIn(0, maxRows - 1)
+        val srcX = (safeFrame * fw).coerceIn(0, (bitmap.width - fw).coerceAtLeast(0))
+        val srcY = (safeRow * fh).coerceIn(0, (bitmap.height - fh).coerceAtLeast(0))
         val scale = minOf(size.width / fw.toFloat(), size.height / fh.toFloat())
         val dstW = (fw * scale).roundToInt().coerceAtLeast(1)
         val dstH = (fh * scale).roundToInt().coerceAtLeast(1)
@@ -491,7 +507,7 @@ fun PetSpriteCanvas(
         val dstY = ((size.height - dstH) / 2f).roundToInt()
         drawImage(
             image = bitmap,
-            srcOffset = IntOffset(safeFrame * fw, safeRow * fh),
+            srcOffset = IntOffset(srcX, srcY),
             srcSize = IntSize(fw, fh),
             dstOffset = IntOffset(dstX, dstY),
             dstSize = IntSize(dstW, dstH),
@@ -561,10 +577,55 @@ fun AvatarNamePill(
     }
 }
 
+private class ClipPlayerHolder {
+    val player: MediaPlayer = MediaPlayer()
+    @Volatile var released: Boolean = false
+    @Volatile var prepared: Boolean = false
+    @Volatile var paused: Boolean = false
+    var boundSurface: Surface? = null
+
+    fun safePause() {
+        paused = true
+        if (released || !prepared) return
+        runCatching { if (player.isPlaying) player.pause() }
+    }
+
+    fun safeResume() {
+        paused = false
+        if (released || !prepared || boundSurface == null) return
+        runCatching { if (!player.isPlaying) player.start() }
+    }
+
+    fun detachSurface() {
+        prepared = false
+        if (!released) {
+            runCatching { if (player.isPlaying) player.pause() }
+            runCatching { player.setSurface(null) }
+        }
+        runCatching { boundSurface?.release() }
+        boundSurface = null
+    }
+
+    fun release() {
+        if (released) return
+        released = true
+        prepared = false
+        runCatching {
+            player.setOnPreparedListener(null)
+            player.setOnInfoListener(null)
+            player.setOnErrorListener(null)
+        }
+        runCatching { player.setSurface(null) }
+        runCatching { player.release() }
+        runCatching { boundSurface?.release() }
+        boundSurface = null
+    }
+}
+
 /**
  * Muted, looping MP4 rendered on a TextureView using Android's platform MediaPlayer.
  * Stays transparent until the first video frame renders so transitions never flash black,
- * pauses in the background, and releases cleanly on dispose.
+ * pauses in the background, and guards every async callback against post-dispose races.
  */
 @Composable
 internal fun LoopingClip(
@@ -573,23 +634,21 @@ internal fun LoopingClip(
     open: (MediaPlayer) -> Unit,
 ) {
     var ready by remember(key) { mutableStateOf(false) }
-    val player = remember(key) { MediaPlayer() }
+    val holder = remember(key) { ClipPlayerHolder() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     DisposableEffect(key) {
         val observer = LifecycleEventObserver { _, event ->
-            runCatching {
-                when (event) {
-                    Lifecycle.Event.ON_PAUSE -> if (player.isPlaying) player.pause()
-                    Lifecycle.Event.ON_RESUME -> if (ready && !player.isPlaying) player.start()
-                    else -> Unit
-                }
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> holder.safePause()
+                Lifecycle.Event.ON_RESUME -> holder.safeResume()
+                else -> Unit
             }
         }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            runCatching { player.release() }
+            holder.release()
         }
     }
 
@@ -598,39 +657,49 @@ internal fun LoopingClip(
             TextureView(ctx).apply {
                 isOpaque = false
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                    private var boundSurface: Surface? = null
-
                     override fun onSurfaceTextureAvailable(
                         surface: SurfaceTexture,
                         width: Int,
                         height: Int,
                     ) {
+                        if (holder.released || width <= 0 || height <= 0) return
                         runCatching {
-                            boundSurface?.release()
+                            holder.detachSurface()
+                            if (holder.released) return
                             val s = Surface(surface)
-                            boundSurface = s
-                            player.reset()
-                            open(player)
-                            player.setSurface(s)
-                            player.isLooping = true
-                            player.setVolume(0f, 0f)
-                            player.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
-                            player.setOnPreparedListener { it.start() }
-                            player.setOnInfoListener { _, what, _ ->
-                                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) ready = true
+                            holder.boundSurface = s
+                            val p = holder.player
+                            p.reset()
+                            open(p)
+                            p.setSurface(s)
+                            p.isLooping = true
+                            p.setVolume(0f, 0f)
+                            p.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
+                            p.setOnPreparedListener { mp ->
+                                if (holder.released || holder.boundSurface == null) return@setOnPreparedListener
+                                holder.prepared = true
+                                if (!holder.paused) {
+                                    runCatching { mp.start() }
+                                }
+                            }
+                            p.setOnInfoListener { _, what, _ ->
+                                if (!holder.released && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                                    ready = true
+                                }
                                 false
                             }
-                            player.setOnErrorListener { _, _, _ -> true }
-                            player.prepareAsync()
+                            p.setOnErrorListener { _, _, _ ->
+                                holder.prepared = false
+                                true
+                            }
+                            p.prepareAsync()
                         }
                     }
 
                     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = Unit
                     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
                     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                        runCatching { player.setSurface(null) }
-                        boundSurface?.release()
-                        boundSurface = null
+                        holder.detachSurface()
                         return true
                     }
                 }

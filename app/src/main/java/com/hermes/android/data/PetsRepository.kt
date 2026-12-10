@@ -19,7 +19,9 @@ import com.hermes.android.gateway.ConnectionState
 import com.hermes.android.gateway.GatewayClient
 import com.hermes.android.gateway.GatewayEvent
 import com.hermes.android.gateway.GatewayMethods
+import android.util.Base64 as AndroidBase64
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -61,7 +63,11 @@ class PetsRepository @Inject constructor(
     private val profiles: HermesProfiles,
 ) : HermesPets {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, err ->
+            Timber.w(err, "PetsRepository background error")
+        }
+    )
     private val thumbCache = ConcurrentHashMap<String, ByteArray>()
 
     private val _activeSprite = MutableStateFlow<PetSpriteSheet?>(null)
@@ -357,7 +363,7 @@ class PetsRepository @Inject constructor(
     private fun parseSpritePayload(obj: JsonObject): PetSpriteSheet? {
         val b64 = obj.str("spritesheetBase64")
         if (b64.isBlank()) return null
-        val bytes = runCatching { Base64.getDecoder().decode(b64) }.getOrNull() ?: return null
+        val bytes = decodeDataUri(b64) ?: return null
         val slug = obj.str("slug")
         val displayName = obj.str("displayName").ifBlank { slug }
         val revision = obj.str("spritesheetRevision")
@@ -423,7 +429,9 @@ class PetsRepository @Inject constructor(
         if (raw.isBlank()) return null
         val payload = if ("base64," in raw) raw.substringAfter("base64,") else raw
         if (payload.isBlank()) return null
-        return runCatching { Base64.getDecoder().decode(payload) }.getOrNull()
+        return runCatching { AndroidBase64.decode(payload, AndroidBase64.DEFAULT) }
+            .recoverCatching { Base64.getMimeDecoder().decode(payload) }
+            .getOrNull()
     }
 
     private fun JsonObject.str(key: String): String =

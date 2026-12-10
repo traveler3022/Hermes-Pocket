@@ -89,7 +89,7 @@ fun OwnClipChooserHost(
     viewModel: AvatarViewModel,
 ) {
     val context = LocalContext.current
-    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val busy by viewModel.clipBusy.collectAsStateWithLifecycle()
     val pendingSelection by viewModel.pendingClip.collectAsStateWithLifecycle()
     var refusalMessage by remember { mutableStateOf<String?>(null) }
 
@@ -110,7 +110,11 @@ fun OwnClipChooserHost(
     }
     LaunchedEffect(state.request) {
         if (state.request > 0) {
-            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            runCatching {
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            }.onFailure {
+                refusalMessage = context.getString(R.string.avatar_own_clip_unreadable)
+            }
         }
     }
 

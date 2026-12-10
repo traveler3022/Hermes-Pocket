@@ -1,10 +1,6 @@
 package com.hermes.android.ui.avatar
 
 import android.graphics.BitmapFactory
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -79,7 +75,8 @@ internal fun HermesAutoGeneratorSection(
     busy: Boolean,
     onPromptChange: (String) -> Unit,
     onPetNameChange: (String) -> Unit,
-    onReferencePicked: (Uri?) -> Unit,
+    onPickReferencePhoto: () -> Unit,
+    onClearReferencePhoto: () -> Unit,
     onProviderSelect: (String) -> Unit,
     onGenerateDrafts: () -> Unit,
     onSelectDraft: (Int) -> Unit,
@@ -88,10 +85,6 @@ internal fun HermesAutoGeneratorSection(
     onDiscardHatched: () -> Unit,
     onCancelGen: () -> Unit,
 ) {
-    val refPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) onReferencePicked(uri)
-    }
-
     Column(Modifier.fillMaxWidth()) {
         Text(
             text = stringResource(R.string.avatar_hermes_gen_title),
@@ -145,7 +138,7 @@ internal fun HermesAutoGeneratorSection(
                             .clip(RoundedCornerShape(12.dp)),
                     )
                     Surface(
-                        onClick = { onReferencePicked(null) },
+                        onClick = onClearReferencePhoto,
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
                         modifier = Modifier
@@ -163,11 +156,7 @@ internal fun HermesAutoGeneratorSection(
                 }
             }
             OutlinedButton(
-                onClick = {
-                    refPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
+                onClick = onPickReferencePhoto,
                 enabled = !isGenerating && !isHatching,
                 modifier = Modifier.weight(1f).height(44.dp),
                 shape = CircleShape,
@@ -407,18 +396,15 @@ internal fun HermesAutoGeneratorSection(
 }
 
 /**
- * Tab 2: Dedicated Hermes Pet gallery (`pet.gallery` + `pet.thumb` + `pet.select` / `pet.disable`).
+ * Tab 2 header (active pet status + refresh) — gallery rows render lazily in the parent LazyColumn.
  */
 @Composable
-internal fun HermesPetGallerySection(
+internal fun HermesPetGalleryHeader(
     activePet: PetSpriteSheet?,
     gallery: PetGallerySnapshot?,
     galleryLoading: Boolean,
-    thumbs: Map<String, ByteArray>,
     busy: Boolean,
     onRefreshGallery: () -> Unit,
-    onLoadThumb: (PetGalleryEntry) -> Unit,
-    onSelectPet: (String) -> Unit,
     onDisablePet: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -477,9 +463,9 @@ internal fun HermesPetGallerySection(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
         val petsList = gallery?.pets.orEmpty()
         if (petsList.isEmpty()) {
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = stringResource(
                     if (galleryLoading) R.string.avatar_hermes_gallery_loading
@@ -488,93 +474,99 @@ internal fun HermesPetGallerySection(
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            return
         }
+    }
+}
 
-        // Clean 3-column grid so the user sees all Hermes pets cleanly without endless horizontal scroll.
-        val rows = petsList.chunked(3)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            rows.forEach { rowEntries ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    rowEntries.forEach { entry ->
-                        LaunchedEffect(entry.slug) { onLoadThumb(entry) }
-                        val thumbBytes = thumbs[entry.slug]
-                        val thumbBitmap = remember(thumbBytes) {
-                            thumbBytes?.let { b ->
-                                runCatching { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }.getOrNull()
-                            }
-                        }
-                        val selected = activePet?.slug == entry.slug
-                        Surface(
-                            onClick = { onSelectPet(entry.slug) },
-                            enabled = !busy,
-                            shape = RoundedCornerShape(16.dp),
-                            border = if (selected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary) else null,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(bottom = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(1f)
-                                        .background(avatarDiscColor()),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (thumbBitmap != null) {
-                                        Image(
-                                            bitmap = thumbBitmap,
-                                            contentDescription = entry.displayName,
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier.fillMaxSize().padding(6.dp),
-                                        )
-                                    } else {
-                                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    }
-                                    if (selected) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(6.dp)
-                                                .size(20.dp),
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                                    modifier = Modifier.size(13.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                Text(
-                                    text = entry.displayName,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-                    }
-                    repeat(3 - rowEntries.size) {
-                        Spacer(Modifier.weight(1f))
-                    }
+/** One lazy 3-column row inside the Hermes Pet tab so thumbnails only load as items scroll into view. */
+@Composable
+internal fun HermesPetGalleryRow(
+    rowEntries: List<PetGalleryEntry>,
+    activePet: PetSpriteSheet?,
+    thumbs: Map<String, ByteArray>,
+    busy: Boolean,
+    onLoadThumb: (PetGalleryEntry) -> Unit,
+    onSelectPet: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        rowEntries.forEach { entry ->
+            LaunchedEffect(entry.slug) { onLoadThumb(entry) }
+            val thumbBytes = thumbs[entry.slug]
+            val thumbBitmap = remember(thumbBytes) {
+                thumbBytes?.let { b ->
+                    runCatching { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }.getOrNull()
                 }
             }
+            val selected = activePet?.slug == entry.slug
+            Surface(
+                onClick = { onSelectPet(entry.slug) },
+                enabled = !busy,
+                shape = RoundedCornerShape(16.dp),
+                border = if (selected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary) else null,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.weight(1f),
+            ) {
+                Column(
+                    modifier = Modifier.padding(bottom = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .background(avatarDiscColor()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (thumbBitmap != null) {
+                            Image(
+                                bitmap = thumbBitmap,
+                                contentDescription = entry.displayName,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize().padding(6.dp),
+                            )
+                        } else {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        }
+                        if (selected) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(20.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = entry.displayName,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+        repeat(3 - rowEntries.size) {
+            Spacer(Modifier.weight(1f))
         }
     }
 }

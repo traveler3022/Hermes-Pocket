@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -121,15 +123,27 @@ fun AvatarStudioScreen(
     val serverProfileName = resolvedProfile?.name ?: activeProfile
     val serverAvatarBytes = serverProfileName?.let { profilesState.avatars[it] }
 
-    var selectedTab by rememberSaveable { mutableStateOf(AvatarStudioTab.AUTO) }
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val selectedTab = AvatarStudioTab.entries.getOrElse(selectedTabIndex) { AvatarStudioTab.AUTO }
     var menuExpanded by remember { mutableStateOf(false) }
     var previewMood by remember { mutableStateOf(AgentMood.IDLE) }
 
     val clipChooser = rememberOwnClipChooser()
     OwnClipChooserHost(state = clipChooser, viewModel = viewModel)
 
+    // Keep all ActivityResult launchers hoisted outside LazyColumn so scroll/tab switches never dispose them.
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.adoptPhoto(uri, serverProfileName)
+    }
+    val referencePhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.setReferenceImage(uri)
+    }
+    fun launchImagePicker(launcher: androidx.activity.result.ActivityResultLauncher<PickVisualMediaRequest>) {
+        runCatching {
+            launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }.onFailure {
+            Toast.makeText(context, context.getString(R.string.avatar_photo_failed), Toast.LENGTH_SHORT).show()
+        }
     }
 
     LaunchedEffect(viewModel) {
@@ -307,7 +321,7 @@ fun AvatarStudioScreen(
                     tabs.forEachIndexed { index, (tab, labelRes) ->
                         SegmentedButton(
                             selected = selectedTab == tab,
-                            onClick = { selectedTab = tab },
+                            onClick = { selectedTabIndex = index },
                             shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
                             icon = {},
                         ) {
@@ -367,11 +381,7 @@ fun AvatarStudioScreen(
                             }
                             Spacer(Modifier.height(14.dp))
                             OutlinedButton(
-                                onClick = {
-                                    photoPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
+                                onClick = { launchImagePicker(photoPicker) },
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth().height(46.dp),
                                 shape = CircleShape,
@@ -402,7 +412,8 @@ fun AvatarStudioScreen(
                                 busy = busy,
                                 onPromptChange = viewModel::setGenPrompt,
                                 onPetNameChange = viewModel::setGenPetName,
-                                onReferencePicked = viewModel::setReferenceImage,
+                                onPickReferencePhoto = { launchImagePicker(referencePhotoPicker) },
+                                onClearReferencePhoto = { viewModel.setReferenceImage(null) },
                                 onProviderSelect = viewModel::setGenProvider,
                                 onGenerateDrafts = viewModel::startGenerateDrafts,
                                 onSelectDraft = viewModel::selectDraft,
@@ -443,20 +454,31 @@ fun AvatarStudioScreen(
                 }
 
                 AvatarStudioTab.HERMES_PET -> {
-                    item(key = "tab-hermes-pet") {
+                    item(key = "tab-hermes-pet-header") {
                         Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                            HermesPetGallerySection(
+                            HermesPetGalleryHeader(
                                 activePet = activePet,
                                 gallery = petGallery,
                                 galleryLoading = galleryLoading,
-                                thumbs = petThumbs,
                                 busy = busy,
                                 onRefreshGallery = { viewModel.loadHermesPets(force = true) },
-                                onLoadThumb = viewModel::loadPetThumb,
-                                onSelectPet = viewModel::selectHermesPet,
                                 onDisablePet = { viewModel.resetToDefault(serverProfileName) },
                             )
                         }
+                    }
+                    val petRows = petGallery?.pets.orEmpty().chunked(3)
+                    itemsIndexed(
+                        items = petRows,
+                        key = { idx, row -> "pet-row:$idx:" + row.joinToString(",") { it.slug } },
+                    ) { _, rowEntries ->
+                        HermesPetGalleryRow(
+                            rowEntries = rowEntries,
+                            activePet = activePet,
+                            thumbs = petThumbs,
+                            busy = busy,
+                            onLoadThumb = viewModel::loadPetThumb,
+                            onSelectPet = viewModel::selectHermesPet,
+                        )
                     }
                 }
 

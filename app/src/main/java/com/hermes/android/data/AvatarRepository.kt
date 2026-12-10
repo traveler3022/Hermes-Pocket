@@ -75,18 +75,22 @@ class AvatarRepository @Inject constructor(
     override val state: StateFlow<ProfileAvatarState> = _state.asStateFlow()
 
     init {
-        val dir = profileDir(_activeProfile.value)
-        cleanPendingFiles(dir)
-        _state.value = readProfileState(_activeProfile.value)
+        runCatching {
+            val dir = profileDir(_activeProfile.value)
+            cleanPendingFiles(dir)
+            _state.value = readProfileState(_activeProfile.value)
+        }.onFailure { Timber.w(it, "AvatarRepository initial load failed") }
     }
 
     override fun setActiveProfile(profileName: String?) {
         val key = sanitizeKey(profileName)
         if (key == _activeProfile.value) return
         _activeProfile.value = key
-        val dir = profileDir(key)
-        cleanPendingFiles(dir)
-        _state.value = readProfileState(key)
+        runCatching {
+            val dir = profileDir(key)
+            cleanPendingFiles(dir)
+            _state.value = readProfileState(key)
+        }.onFailure { Timber.w(it, "AvatarRepository profile switch failed") }
     }
 
     override fun setAvatarSize(size: AvatarSize) {
@@ -359,6 +363,7 @@ class AvatarRepository @Inject constructor(
             bitmap
         }
         try {
+            file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, file.name + ".tmp")
             FileOutputStream(tmp).use { out ->
                 scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -427,7 +432,7 @@ class AvatarRepository @Inject constructor(
                 container = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
                 durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
             } finally {
-                retriever.release()
+                runCatching { retriever.release() }
             }
         }.onFailure { Timber.d(it, "OwnClip metadata probe failed") }
         var codec: String? = null
@@ -443,7 +448,7 @@ class AvatarRepository @Inject constructor(
                     }
                 }
             } finally {
-                extractor.release()
+                runCatching { extractor.release() }
             }
         }.onFailure { Timber.d(it, "OwnClip track probe failed") }
         return OwnClipProbe(container, codec, durationMs, bytes)
@@ -483,7 +488,7 @@ class AvatarRepository @Inject constructor(
             retriever.setDataSource(file.path)
             retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
         } finally {
-            retriever.release()
+            runCatching { retriever.release() }
         }
     }.onFailure { Timber.d(it, "OwnClip first frame extraction failed") }.getOrNull()
 
