@@ -51,12 +51,13 @@ enum class AvatarSize(val id: String, val discDp: Int?) {
 
 /** Bundled animated character packs shipped with Hermes Pocket. */
 enum class AvatarPreset(val id: String) {
-    FOXY("foxy"),
     ROBO("robo"),
-    SKY("sky");
+    FOXY("foxy"),
+    SKY("sky"),
+    BLUDRAGON("bludragon");
 
     companion object {
-        val DEFAULT: AvatarPreset = FOXY
+        val DEFAULT: AvatarPreset = ROBO
 
         fun byId(id: String?): AvatarPreset? = entries.firstOrNull { it.id == id }
     }

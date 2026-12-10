@@ -458,6 +458,7 @@ class AvatarRepository @Inject constructor(
             AvatarPreset.FOXY -> R.drawable.avatar_foxy_idle
             AvatarPreset.ROBO -> R.drawable.avatar_robo_idle
             AvatarPreset.SKY -> R.drawable.avatar_sky_idle
+            AvatarPreset.BLUDRAGON -> R.drawable.avatar_bludragon_idle
         }
         val tmp = File(context.cacheDir, "avatar-sync-${preset.id}.png")
         runCatching {

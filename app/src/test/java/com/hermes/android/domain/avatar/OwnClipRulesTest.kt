@@ -62,8 +62,11 @@ class OwnClipRulesTest {
     @Test
     fun avatarPresetLookup() {
         assertNull(AvatarPreset.byId(null))
-        assertEquals(listOf(AvatarPreset.FOXY, AvatarPreset.ROBO, AvatarPreset.SKY), AvatarPreset.entries)
-        assertEquals(AvatarPreset.FOXY, AvatarPreset.DEFAULT)
+        assertEquals(
+            listOf(AvatarPreset.ROBO, AvatarPreset.FOXY, AvatarPreset.SKY, AvatarPreset.BLUDRAGON),
+            AvatarPreset.entries,
+        )
+        assertEquals(AvatarPreset.ROBO, AvatarPreset.DEFAULT)
         for (preset in AvatarPreset.entries) {
             assertEquals(preset, AvatarPreset.byId(preset.id))
         }
@@ -78,7 +81,7 @@ class OwnClipRulesTest {
         }
         val defaultState = ProfileAvatarState()
         assertEquals(AvatarSource.PRESET, defaultState.source)
-        assertEquals(AvatarPreset.FOXY, defaultState.preset)
+        assertEquals(AvatarPreset.ROBO, defaultState.preset)
     }
 
     @Test

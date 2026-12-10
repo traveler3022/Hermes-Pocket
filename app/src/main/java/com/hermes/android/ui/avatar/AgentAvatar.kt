@@ -132,6 +132,13 @@ fun AvatarPreset.drawableFor(mood: AgentMood): Int = when (this) {
         AgentMood.WORKING, AgentMood.MAKING, AgentMood.WAITING -> R.drawable.avatar_sky_working
         AgentMood.HAPPY -> R.drawable.avatar_sky_milestone
     }
+    AvatarPreset.BLUDRAGON -> when (mood) {
+        AgentMood.IDLE, AgentMood.CONNECTING, AgentMood.ERROR -> R.drawable.avatar_bludragon_idle
+        AgentMood.WAKING -> R.drawable.avatar_bludragon_waking
+        AgentMood.WORKING, AgentMood.WAITING -> R.drawable.avatar_bludragon_working
+        AgentMood.MAKING -> R.drawable.avatar_bludragon_making
+        AgentMood.HAPPY -> R.drawable.avatar_bludragon_milestone
+    }
 }
 
 @RawRes
@@ -159,6 +166,14 @@ fun AvatarPreset.motionFor(mood: AgentMood): Int? = when (this) {
         AgentMood.HAPPY -> R.raw.avatar_sky_milestone
         AgentMood.ERROR -> null
     }
+    AvatarPreset.BLUDRAGON -> when (mood) {
+        AgentMood.IDLE, AgentMood.CONNECTING -> R.raw.avatar_bludragon_idle
+        AgentMood.WAKING -> R.raw.avatar_bludragon_waking
+        AgentMood.WORKING, AgentMood.WAITING -> R.raw.avatar_bludragon_working
+        AgentMood.MAKING -> R.raw.avatar_bludragon_making
+        AgentMood.HAPPY -> R.raw.avatar_bludragon_milestone
+        AgentMood.ERROR -> null
+    }
 }
 
 @StringRes
@@ -166,6 +181,7 @@ fun AvatarPreset.nameRes(): Int = when (this) {
     AvatarPreset.FOXY -> R.string.avatar_preset_foxy_name
     AvatarPreset.ROBO -> R.string.avatar_preset_robo_name
     AvatarPreset.SKY -> R.string.avatar_preset_sky_name
+    AvatarPreset.BLUDRAGON -> R.string.avatar_preset_bludragon_name
 }
 
 /**
