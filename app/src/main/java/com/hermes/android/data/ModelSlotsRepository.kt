@@ -13,7 +13,9 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,6 +28,23 @@ import javax.inject.Singleton
 class ModelSlotsRepository @Inject constructor(
     private val dashboard: DashboardApi,
 ) : ModelSlots {
+
+    override suspend fun setMain(provider: String, model: String, confirmExpensive: Boolean): SlotSave {
+        val body = buildJsonObject {
+            put("scope", "main")
+            put("provider", provider)
+            put("model", model)
+            if (confirmExpensive) put("confirm_expensive_model", true)
+        }
+        val o = dashboard.call("POST", "/api/model/set", body) as? JsonObject
+        if (o?.flag("confirm_required") == true) {
+            return SlotSave.ConfirmExpensive(o.text("confirm_message") ?: "This model is expensive.")
+        }
+        if (o?.flag("ok") == false) {
+            throw java.io.IOException(o.text("detail") ?: o.text("error") ?: o.text("message") ?: "Hermes refused the model")
+        }
+        return SlotSave.Saved
+    }
 
     override suspend fun auxiliary(): AuxiliaryModels = parseAuxiliary(dashboard.call("GET", "/api/model/auxiliary"))
 

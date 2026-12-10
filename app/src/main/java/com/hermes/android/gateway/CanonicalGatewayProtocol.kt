@@ -42,6 +42,7 @@ internal class CanonicalGatewayProtocol(
 ) {
     private data class OwnerKey(val profile: String, val sessionId: String)
     private data class PromptKey(val profile: String, val promptId: String)
+    private data class ModelConfirmKey(val owner: OwnerKey, val model: String, val provider: String)
 
     internal data class CanonicalPrompt(
         val promptId: String,
@@ -59,6 +60,7 @@ internal class CanonicalGatewayProtocol(
     private val generations = ConcurrentHashMap<OwnerKey, Long>()
     private val subscriptions = ConcurrentHashMap<OwnerKey, String>()
     private val prompts = ConcurrentHashMap<PromptKey, CanonicalPrompt>()
+    private val modelConfirmations = ConcurrentHashMap<ModelConfirmKey, String>()
 
     fun reset() {
         isCanonical = false
@@ -66,6 +68,7 @@ internal class CanonicalGatewayProtocol(
         generations.clear()
         subscriptions.clear()
         prompts.clear()
+        modelConfirmations.clear()
     }
 
     /** Called on every `gateway.ready` frame. */
@@ -118,6 +121,19 @@ internal class CanonicalGatewayProtocol(
                 if (targetSid == sid && revision > (revisions[owner] ?: -1L)) {
                     revisions[owner] = revision
                 }
+            }
+        }
+
+        if (eventType == "session.updated" &&
+            payload["operation"].asText() == "model" &&
+            payload["status"].asText() == "confirmation_required"
+        ) {
+            val token = payload["confirm"].asText()?.takeIf { it.isNotBlank() }
+            val inner = payload["payload"] as? JsonObject
+            val model = inner?.get("model").asText()?.takeIf { it.isNotBlank() }
+            val provider = inner?.get("provider").asText().orEmpty()
+            if (token != null && model != null) {
+                modelConfirmations[ModelConfirmKey(owner, model, provider)] = token
             }
         }
 
@@ -174,6 +190,8 @@ internal class CanonicalGatewayProtocol(
             GatewayMethods.SESSION_USAGE -> executeUsage(params, profile, rawSend)
             GatewayMethods.SESSION_UNDO -> executeUndo(params, profile, rawSend)
             GatewayMethods.APPROVAL_RESPOND -> executeApprovalRespond(params, profile, rawSend)
+            GatewayMethods.CONFIG_SET -> executeConfigSet(params, profile, currentSessionId, rawSend)
+            GatewayMethods.SLASH_EXEC -> executeSlashExec(params, profile, rawSend)
             GatewayMethods.AGENTS_LIST -> JsonObject(mapOf("processes" to JsonArray(emptyList())))
             GatewayMethods.SHELL_EXEC -> executeShellExec(params, currentSessionId, rawSend)
             else -> {
@@ -669,6 +687,202 @@ internal class CanonicalGatewayProtocol(
         return res
     }
 
+    // ── config.set & slash.exec (model / reasoning mutations) ──────────────
+
+    private suspend fun executeConfigSet(
+        params: Map<String, JsonElement>,
+        profile: String?,
+        currentSessionId: String?,
+        rawSend: suspend (String, Map<String, JsonElement>, Boolean) -> JsonElement,
+    ): JsonElement {
+        val key = params["key"].asText()
+        if (key == "model") {
+            val sid = params["session_id"].sessionIdOrNull()
+            val pick = parseModelMutationPayload(params["value"].asText().orEmpty())
+            if (sid != null && pick != null) {
+                val confirmed = (params["confirm_expensive_model"] as? JsonPrimitive)?.booleanOrNull == true
+                return executeModelMutation(
+                    sessionId = sid,
+                    profile = profile,
+                    model = pick.first,
+                    provider = pick.second,
+                    confirmed = confirmed,
+                    forSlash = false,
+                    rawSend = rawSend,
+                )
+            }
+        } else if (key == "reasoning") {
+            val sid = params["session_id"].sessionIdOrNull()
+            val scope = params["scope"].asText()
+            if (sid != null) {
+                val effort = params["value"].asText()?.trim()?.lowercase()
+                if (scope != "global" && effort != null && effort in CANONICAL_REASONING_EFFORTS) {
+                    val res = mutate(
+                        sessionId = sid,
+                        profile = profile,
+                        operation = "reasoning",
+                        payload = mapOf("effort" to JsonPrimitive(effort)),
+                        withGeneration = true,
+                        rawSend = rawSend,
+                    )
+                    val obj = res as? JsonObject ?: return res
+                    return JsonObject(
+                        obj + mapOf(
+                            "ok" to JsonPrimitive(true),
+                            "value" to (obj["effort"] ?: JsonPrimitive(effort)),
+                        ),
+                    )
+                }
+            } else {
+                // Canonical `config.set reasoning` requires a session_id; a sessionless write
+                // (global persist) rides on a live session with `scope: "global"`.
+                val targetSid = resolveLiveSessionId(profile, currentSessionId, rawSend)
+                if (!targetSid.isNullOrBlank()) {
+                    val wire = params + mapOf(
+                        "session_id" to JsonPrimitive(targetSid),
+                        "scope" to JsonPrimitive("global"),
+                    )
+                    val res = rawSend(GatewayMethods.CONFIG_SET, wire, false)
+                    return observeResult(GatewayMethods.CONFIG_SET, wire, res)
+                }
+            }
+        }
+        val res = rawSend(GatewayMethods.CONFIG_SET, params, true)
+        return observeResult(GatewayMethods.CONFIG_SET, params, res)
+    }
+
+    private suspend fun executeSlashExec(
+        params: Map<String, JsonElement>,
+        profile: String?,
+        rawSend: suspend (String, Map<String, JsonElement>, Boolean) -> JsonElement,
+    ): JsonElement {
+        val sid = params["session_id"].sessionIdOrNull()
+        val raw = params["command"].asText().orEmpty().trim().removePrefix("/").trim()
+        if (sid != null && raw.isNotEmpty()) {
+            val parts = raw.split(Regex("\\s+"), limit = 2)
+            if (parts[0].equals("model", ignoreCase = true) && parts.size == 2) {
+                val pick = parseModelMutationPayload(parts[1])
+                if (pick != null) {
+                    val confirmed = (params["confirm_expensive_model"] as? JsonPrimitive)?.booleanOrNull == true
+                    return executeModelMutation(
+                        sessionId = sid,
+                        profile = profile,
+                        model = pick.first,
+                        provider = pick.second,
+                        confirmed = confirmed,
+                        forSlash = true,
+                        rawSend = rawSend,
+                    )
+                }
+            }
+        }
+        val res = rawSend(GatewayMethods.SLASH_EXEC, params, true)
+        return observeResult(GatewayMethods.SLASH_EXEC, params, res)
+    }
+
+    private suspend fun executeModelMutation(
+        sessionId: String,
+        profile: String?,
+        model: String,
+        provider: String,
+        confirmed: Boolean,
+        forSlash: Boolean,
+        rawSend: suspend (String, Map<String, JsonElement>, Boolean) -> JsonElement,
+    ): JsonElement {
+        val owner = OwnerKey(canonicalProfile(profile), sessionId)
+        val confirmKey = ModelConfirmKey(owner, model, provider)
+        val token = if (confirmed) modelConfirmations[confirmKey] else null
+        val payload = buildMap<String, JsonElement> {
+            put("model", JsonPrimitive(model))
+            if (provider.isNotBlank()) put("provider", JsonPrimitive(provider))
+            if (!token.isNullOrBlank()) put("confirm", JsonPrimitive(token))
+        }
+        val res = try {
+            mutate(
+                sessionId = sessionId,
+                profile = profile,
+                operation = "model",
+                payload = payload,
+                withGeneration = true,
+                rawSend = rawSend,
+            )
+        } catch (e: GatewayException) {
+            // A typed server refusal settles the one-time token; a transport drop keeps it for retry.
+            if (token != null && e.code != null) {
+                modelConfirmations.remove(confirmKey, token)
+            }
+            throw e
+        }
+        if (token != null) {
+            modelConfirmations.remove(confirmKey, token)
+        }
+        val obj = res as? JsonObject ?: return res
+        val status = obj["status"].asText()
+        if (status == "confirmation_required") {
+            val freshToken = obj["confirm"].asText()?.takeIf { it.isNotBlank() }
+            if (freshToken != null) {
+                modelConfirmations[confirmKey] = freshToken
+            }
+            val extras = buildMap<String, JsonElement> {
+                put("confirm_required", JsonPrimitive(true))
+                if (forSlash) {
+                    put("type", JsonPrimitive("exec"))
+                    put("output", obj["confirm_message"] ?: JsonPrimitive("Confirmation required."))
+                }
+            }
+            return JsonObject(obj + extras)
+        }
+        if (status == "deferred") {
+            val extras = buildMap<String, JsonElement> {
+                put("ok", JsonPrimitive(true))
+                put("deferred", JsonPrimitive(true))
+                if (forSlash) {
+                    put("type", JsonPrimitive("exec"))
+                    put("output", JsonPrimitive("model: $model (applies on your next message)"))
+                }
+            }
+            return JsonObject(obj + extras)
+        }
+        val extras = buildMap<String, JsonElement> {
+            put("ok", JsonPrimitive(true))
+            if (forSlash) {
+                val note = obj["note"].asText()
+                val outModel = obj["model"].asText()?.takeIf { it.isNotBlank() } ?: model
+                val outProvider = obj["provider"].asText()?.takeIf { it.isNotBlank() }
+                    ?: provider.takeIf { it.isNotBlank() }
+                val summary = note ?: if (outProvider != null) "model: $outModel ($outProvider)" else "model: $outModel"
+                put("type", JsonPrimitive("exec"))
+                put("output", JsonPrimitive(summary))
+            }
+        }
+        return JsonObject(obj + extras)
+    }
+
+    /**
+     * Parses a session-scoped model pick (`<model> [--provider <id>] [--session]`).
+     * Flags that carry non-canonical semantics (`--global`, `--once`, `--refresh`, …) return null
+     * so they are not silently downgraded to a session-only mutation.
+     */
+    private fun parseModelMutationPayload(raw: String): Pair<String, String>? {
+        val tokens = raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return null
+        val filtered = buildList {
+            for (i in tokens.indices) {
+                val tok = tokens[i]
+                if (tok == "--session" && tokens.getOrNull(i - 1) != "--provider") continue
+                add(tok)
+            }
+        }
+        val model = filtered.firstOrNull() ?: return null
+        if (model.startsWith("-")) return null
+        val flags = filtered.drop(1)
+        return when {
+            flags.isEmpty() -> model to ""
+            flags.size == 2 && flags[0] == "--provider" && !flags[1].startsWith("-") -> model to flags[1]
+            else -> null
+        }
+    }
+
     // ── shell.exec ─────────────────────────────────────────────────────────
 
     private suspend fun executeShellExec(
@@ -679,9 +893,20 @@ internal class CanonicalGatewayProtocol(
         if ("session_id" in params) {
             return rawSend(GatewayMethods.SHELL_EXEC, params, false)
         }
-        val profile = params["profile"].asText()
+        val targetSid = resolveLiveSessionId(params["profile"].asText(), currentSessionId, rawSend)
+        if (targetSid.isNullOrBlank()) {
+            return rawSend(GatewayMethods.SHELL_EXEC, params, false)
+        }
+        return rawSend(GatewayMethods.SHELL_EXEC, params + ("session_id" to JsonPrimitive(targetSid)), false)
+    }
+
+    private suspend fun resolveLiveSessionId(
+        profile: String?,
+        currentSessionId: String?,
+        rawSend: suspend (String, Map<String, JsonElement>, Boolean) -> JsonElement,
+    ): String? {
         val profKey = canonicalProfile(profile)
-        val targetSid = currentSessionId?.takeIf { it.isNotBlank() }
+        return currentSessionId?.takeIf { it.isNotBlank() }
             ?: subscriptions.keys.firstOrNull { it.profile == profKey }?.sessionId
             ?: runCatching {
                 val listParams = buildMap<String, JsonElement> {
@@ -693,10 +918,6 @@ internal class CanonicalGatewayProtocol(
                     .firstOrNull()
                     ?.let { it["session_id"].sessionIdOrNull() ?: it["id"].sessionIdOrNull() }
             }.getOrNull()
-        if (targetSid.isNullOrBlank()) {
-            return rawSend(GatewayMethods.SHELL_EXEC, params, false)
-        }
-        return rawSend(GatewayMethods.SHELL_EXEC, params + ("session_id" to JsonPrimitive(targetSid)), false)
     }
 
     // ── shared mutation + fence handling ───────────────────────────────────
@@ -929,5 +1150,8 @@ internal class CanonicalGatewayProtocol(
         )
         private val CANONICAL_INTERRUPT_KEYS = setOf("profile", "session_id", "execution_generation", "hold_queue")
         private val CANONICAL_STEER_KEYS = setOf("profile", "session_id", "execution_generation", "text")
+        private val CANONICAL_REASONING_EFFORTS = setOf(
+            "none", "false", "disabled", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
+        )
     }
 }
