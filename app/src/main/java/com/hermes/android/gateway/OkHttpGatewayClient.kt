@@ -20,7 +20,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -115,11 +114,11 @@ class OkHttpGatewayClient @Inject constructor(
         }
     }
 
-    /** Tracks canonical v1.0.0 session authority state for the current socket. */
-    private val canonical = CanonicalGatewayProtocol()
-
     @Volatile
     private var webSocket: WebSocket? = null
+
+    /** Tracks canonical v1.0.0 session authority state for the current socket. */
+    private val canonical = CanonicalGatewayProtocol()
 
     /** Keeps watch over the socket: the client has no ping (see GatewayModule). */
     private val linkWatch = LinkWatch(tailnet, httpClient.connectionPool)
@@ -137,6 +136,14 @@ class OkHttpGatewayClient @Inject constructor(
 
     private val nextRequestId = AtomicLong(1)
     private val pendingRequests = ConcurrentHashMap<Long, kotlinx.coroutines.CompletableDeferred<JsonElement>>()
+    private val abandonedRequestIds = java.util.Collections.synchronizedSet(
+        object : java.util.LinkedHashSet<Long>() {
+            override fun add(element: Long): Boolean {
+                if (size >= MAX_ABANDONED_IDS) iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
+                return super.add(element)
+            }
+        }
+    )
 
     @Volatile
     private var lastSessionId: String? = null
@@ -379,6 +386,7 @@ class OkHttpGatewayClient @Inject constructor(
             // Fail all pending requests
             pendingRequests.values.forEach { it.completeExceptionally(GatewayException("Disconnected")) }
             pendingRequests.clear()
+            abandonedRequestIds.clear()
             nonTrackingRequestIds.clear()
             canonical.reset()
             socket
@@ -493,7 +501,7 @@ class OkHttpGatewayClient @Inject constructor(
             withTimeoutOrNull(waitMs) {
                 deferred.await()
             } ?: run {
-                pendingRequests.remove(id)
+                if (pendingRequests.remove(id) != null) abandonedRequestIds.add(id)
                 nonTrackingRequestIds.remove(id)
                 throw GatewayException("Request $method timed out after ${waitMs}ms")
             }
@@ -502,7 +510,7 @@ class OkHttpGatewayClient @Inject constructor(
             // Wrapped as a GatewayException it read as a failed request: a
             // superseded resume showed "Failed to resume", and the caller's own
             // cancellation checks never saw it.
-            pendingRequests.remove(id)
+            if (pendingRequests.remove(id) != null) abandonedRequestIds.add(id)
             nonTrackingRequestIds.remove(id)
             throw e
         } catch (e: Exception) {
@@ -640,6 +648,7 @@ class OkHttpGatewayClient @Inject constructor(
             // Fail all pending requests
             pendingRequests.values.forEach { it.completeExceptionally(GatewayException("Disconnected: $reason")) }
             pendingRequests.clear()
+            abandonedRequestIds.clear()
             nonTrackingRequestIds.clear()
             canonical.reset()
 
@@ -966,7 +975,11 @@ class OkHttpGatewayClient @Inject constructor(
 
         val deferred = pendingRequests.remove(id) ?: run {
             nonTrackingRequestIds.remove(id)
-            Timber.w("[Gateway] no pending request for id=$id")
+            if (abandonedRequestIds.remove(id)) {
+                Timber.d("[Gateway] late reply for cancelled/timed-out request id=$id")
+            } else {
+                Timber.w("[Gateway] no pending request for id=$id")
+            }
             return
         }
         val skipSessionTracking = nonTrackingRequestIds.remove(id)
@@ -1277,28 +1290,6 @@ class OkHttpGatewayClient @Inject constructor(
             "dashboard.new_session_requested" -> GatewayEvent.DashboardNewSessionRequested(
                 sid, p["reason"].asText(),
             )
-            "pet.changed" -> GatewayEvent.PetChanged(
-                sid,
-                enabled = (p["enabled"] as? JsonPrimitive)?.booleanOrNull ?: false,
-                slug = p["slug"].asText(),
-                displayName = p["displayName"].asText(),
-                spritesheetRevision = p["spritesheetRevision"].asText(),
-            )
-            "pet.generate.progress" -> GatewayEvent.PetGenerateProgress(
-                sid,
-                token = p["token"].asText() ?: "",
-                count = (p["count"] as? JsonPrimitive)?.intOrNull ?: 0,
-                index = (p["index"] as? JsonPrimitive)?.intOrNull,
-                dataUri = p["dataUri"].asText(),
-            )
-            "pet.hatch.progress" -> GatewayEvent.PetHatchProgress(
-                sid,
-                event = p["event"].asText() ?: "",
-                detail = p["detail"].asText(),
-                state = p["state"].asText(),
-                done = (p["done"] as? JsonPrimitive)?.intOrNull ?: p["done"].asText()?.toIntOrNull(),
-                total = (p["total"] as? JsonPrimitive)?.intOrNull ?: p["total"].asText()?.toIntOrNull(),
-            )
             "error" -> GatewayEvent.Error(sid, p["message"].asText())
             "todo.updated" -> GatewayEvent.TodoUpdated(
                 sid,
@@ -1319,6 +1310,7 @@ class OkHttpGatewayClient @Inject constructor(
         webSocket = null
         pendingRequests.values.forEach { it.completeExceptionally(GatewayException("Client closed")) }
         pendingRequests.clear()
+        abandonedRequestIds.clear()
         nonTrackingRequestIds.clear()
         canonical.reset()
         scope.cancel()
@@ -1342,6 +1334,7 @@ class OkHttpGatewayClient @Inject constructor(
 
         /** The slowest uplink an upload is given time for: 32 KB/s, about 256 kbit/s. */
         private const val MIN_UPLINK_BYTES_PER_S = 32 * 1024L
+        private const val MAX_ABANDONED_IDS = 512
     }
 }
 

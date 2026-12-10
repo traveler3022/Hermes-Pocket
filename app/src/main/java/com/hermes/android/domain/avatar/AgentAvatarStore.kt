@@ -71,8 +71,7 @@ enum class AvatarPreset(val id: String) {
 enum class AvatarSource(val id: String) {
     PRESET("preset"),
     PHOTO("photo"),
-    CUSTOM_CLIP("custom_clip"),
-    HERMES_PET("hermes_pet");
+    CUSTOM_CLIP("custom_clip");
 
     companion object {
         fun byId(id: String?): AvatarSource? = entries.firstOrNull { it.id == id }
@@ -212,9 +211,6 @@ interface AgentAvatarStore {
 
     /** Switch active source to the user's saved custom clips (if any exist). */
     suspend fun activateCustomClips()
-
-    /** Switch active source to the Hermes Pet spritesheet. */
-    suspend fun activateHermesPet()
 
     /** Inspect and stage a user video clip for preview (never touches active files until [adoptOwnClip]). */
     suspend fun importOwnClip(uri: Uri): OwnClipImportResult

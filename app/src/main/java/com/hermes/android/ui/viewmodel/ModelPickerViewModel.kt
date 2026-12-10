@@ -50,6 +50,8 @@ class ModelPickerViewModel @Inject constructor(
 
     /** The in-flight catalogue fetch; a newer [load] supersedes it so a slow stale reply can't land last. */
     private var loadJob: Job? = null
+    private var loadingSessionId: String? = null
+    private var hasActiveLoad: Boolean = false
 
     /** The server the shown stars belong to: a provider name only means something on its own server. */
     private var server: String = servers.current()
@@ -95,8 +97,11 @@ class ModelPickerViewModel @Inject constructor(
     /** [liveSessionId]: the open chat — its running model is reported instead of config.yaml's default. */
     fun load(liveSessionId: String?) {
         val sid = liveSessionId?.takeIf { it.isNotBlank() }
+        if (hasActiveLoad && loadJob?.isActive == true && loadingSessionId == sid) return
         _uiState.update { it.copy(isLoading = true) }
         loadJob?.cancel()
+        loadingSessionId = sid
+        hasActiveLoad = true
         val catalogServer = server
         loadJob = viewModelScope.launch {
             try {
@@ -118,6 +123,8 @@ class ModelPickerViewModel @Inject constructor(
             } catch (e: Exception) {
                 Timber.w(e, "[ModelPicker] Failed to load models")
                 _uiState.update { it.copy(isLoading = false) }
+            } finally {
+                if (loadingSessionId == sid) hasActiveLoad = false
             }
         }
     }

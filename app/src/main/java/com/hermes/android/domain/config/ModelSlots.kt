@@ -7,6 +7,12 @@ package com.hermes.android.domain.config
  */
 interface ModelSlots {
 
+    /**
+     * Sets the profile's default main model (`POST /api/model/set`, scope="main").
+     * Writes config.yaml for new sessions; asks first when Hermes warns the model is expensive.
+     */
+    suspend fun setMain(provider: String, model: String, confirmExpensive: Boolean): SlotSave
+
     suspend fun auxiliary(): AuxiliaryModels
 
     /**

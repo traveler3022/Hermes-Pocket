@@ -21,7 +21,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,8 +62,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -78,11 +74,8 @@ import com.hermes.android.domain.avatar.AvatarPreset
 import com.hermes.android.domain.avatar.AvatarSize
 import com.hermes.android.domain.avatar.AvatarSource
 import com.hermes.android.domain.avatar.MilestoneRule
-import com.hermes.android.domain.avatar.PetSpriteLayout
-import com.hermes.android.domain.avatar.PetSpriteSheet
 import com.hermes.android.domain.avatar.ProfileAvatarState
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 
 private const val HAPPY_AFTERGLOW_MS = 5_000L
 private const val ERROR_AFTERGLOW_MS = 4_000L
@@ -268,7 +261,6 @@ fun AgentAvatar(
     state: ProfileAvatarState,
     mood: AgentMood,
     size: Dp,
-    petSprite: PetSpriteSheet? = null,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     onClick: (() -> Unit)? = null,
@@ -362,7 +354,6 @@ fun AgentAvatar(
         }
         .clip(CircleShape)
 
-    val showPet = state.source == AvatarSource.HERMES_PET && petSprite != null
     val showPhoto = state.source == AvatarSource.PHOTO && customBitmap != null
     val showCustom = state.source == AvatarSource.CUSTOM_CLIP && state.hasCustomClips
 
@@ -374,13 +365,6 @@ fun AgentAvatar(
             modifier = Modifier.size(size),
         ) { current ->
             when {
-                showPet && petSprite != null -> {
-                    PetSpriteCanvas(
-                        sheet = petSprite,
-                        mood = current,
-                        modifier = Modifier.size(size),
-                    )
-                }
                 showPhoto && customBitmap != null -> {
                     Image(
                         bitmap = customBitmap,
@@ -429,7 +413,7 @@ fun AgentAvatar(
         } else {
             null
         }
-        val presetMotionRes = if (!showPet && !showPhoto && !showCustom) {
+        val presetMotionRes = if (!showPhoto && !showCustom) {
             state.preset.motionFor(mood)
         } else {
             null
@@ -464,7 +448,6 @@ fun AgentAvatarDisc(
     state: ProfileAvatarState,
     mood: AgentMood,
     discSize: Dp,
-    petSprite: PetSpriteSheet? = null,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     onClick: (() -> Unit)? = null,
@@ -480,72 +463,8 @@ fun AgentAvatarDisc(
             state = state,
             mood = mood,
             size = discSize,
-            petSprite = petSprite,
             contentDescription = contentDescription,
             onClick = onClick,
-        )
-    }
-}
-
-/**
- * Renders a Hermes `pet.info` spritesheet smoothly frame-by-frame for [mood],
- * matching Hermes Desktop's row/frame resolution and high-quality scaling.
- */
-@Composable
-fun PetSpriteCanvas(
-    sheet: PetSpriteSheet,
-    mood: AgentMood,
-    modifier: Modifier = Modifier,
-) {
-    val bitmap = remember(sheet.slug, sheet.revision, sheet.spritesheetBytes.size) {
-        runCatching {
-            BitmapFactory.decodeByteArray(sheet.spritesheetBytes, 0, sheet.spritesheetBytes.size)?.asImageBitmap()
-        }.getOrNull()
-    }
-    if (bitmap == null) return
-
-    val (row, frameCount) = remember(sheet, mood) {
-        PetSpriteLayout.resolveRowAndFrames(
-            mood = mood,
-            stateRows = sheet.stateRows,
-            framesPerState = sheet.framesPerState,
-            framesByState = sheet.framesByState,
-            framesByRow = sheet.framesByRow,
-        )
-    }
-    var frame by remember(sheet.slug, sheet.revision, row, frameCount) { mutableIntStateOf(0) }
-    LaunchedEffect(sheet.slug, sheet.revision, row, frameCount, sheet.loopMs) {
-        frame = 0
-        if (frameCount <= 1) return@LaunchedEffect
-        val stepMs = (sheet.loopMs / frameCount).coerceIn(60, 1000).toLong()
-        while (true) {
-            delay(stepMs)
-            frame = (frame + 1) % frameCount
-        }
-    }
-
-    Canvas(modifier = modifier) {
-        if (bitmap.width <= 0 || bitmap.height <= 0 || size.width <= 0f || size.height <= 0f) return@Canvas
-        val fw = sheet.frameW.coerceIn(1, bitmap.width)
-        val fh = sheet.frameH.coerceIn(1, bitmap.height)
-        val maxCols = (bitmap.width / fw).coerceAtLeast(1)
-        val maxRows = (bitmap.height / fh).coerceAtLeast(1)
-        val safeFrame = frame.coerceIn(0, maxCols - 1)
-        val safeRow = row.coerceIn(0, maxRows - 1)
-        val srcX = (safeFrame * fw).coerceIn(0, (bitmap.width - fw).coerceAtLeast(0))
-        val srcY = (safeRow * fh).coerceIn(0, (bitmap.height - fh).coerceAtLeast(0))
-        val scale = minOf(size.width / fw.toFloat(), size.height / fh.toFloat())
-        val dstW = (fw * scale).roundToInt().coerceAtLeast(1)
-        val dstH = (fh * scale).roundToInt().coerceAtLeast(1)
-        val dstX = ((size.width - dstW) / 2f).roundToInt()
-        val dstY = ((size.height - dstH) / 2f).roundToInt()
-        drawImage(
-            image = bitmap,
-            srcOffset = IntOffset(srcX, srcY),
-            srcSize = IntSize(fw, fh),
-            dstOffset = IntOffset(dstX, dstY),
-            dstSize = IntSize(dstW, dstH),
-            filterQuality = FilterQuality.High,
         )
     }
 }

@@ -83,15 +83,13 @@ import kotlinx.coroutines.delay
 
 private enum class AvatarStudioTab {
     AUTO,
-    HERMES_PET,
     CUSTOM,
 }
 
 /**
- * Clean 3-tab Avatar Studio:
- *  1) Auto — bundled faces, gallery photo, AI auto-generation from photo/prompt, header size.
- *  2) Hermes Pet — dedicated gallery of Hermes server animated companions (`pet.*`).
- *  3) Custom — manual global or per-mood looping clips across all 7+1 states with shared fallback.
+ * Clean 2-tab Avatar Studio:
+ *  1) Auto — bundled faces, gallery photo, header size.
+ *  2) Custom — manual global or per-mood looping clips across all 7+1 states with shared fallback.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -102,20 +100,10 @@ fun AvatarStudioScreen(
 ) {
     val context = LocalContext.current
     val avatarState by viewModel.state.collectAsStateWithLifecycle()
-    val activePet by viewModel.activePet.collectAsStateWithLifecycle()
-    val petGallery by viewModel.gallery.collectAsStateWithLifecycle()
-    val galleryLoading by viewModel.galleryLoading.collectAsStateWithLifecycle()
-    val petThumbs by viewModel.thumbs.collectAsStateWithLifecycle()
-    val genStatus by viewModel.genStatus.collectAsStateWithLifecycle()
-    val genState by viewModel.gen.collectAsStateWithLifecycle()
     val avatarSize by viewModel.avatarSize.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val profilesState by profilesViewModel.uiState.collectAsStateWithLifecycle()
     val activeProfile by profilesViewModel.active.collectAsStateWithLifecycle()
-
-    LaunchedEffect(Unit) {
-        viewModel.loadHermesPets()
-    }
 
     val resolvedProfile = profilesState.profiles.firstOrNull {
         if (activeProfile == null) it.isDefault else it.name == activeProfile
@@ -134,9 +122,6 @@ fun AvatarStudioScreen(
     // Keep all ActivityResult launchers hoisted outside LazyColumn so scroll/tab switches never dispose them.
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.adoptPhoto(uri, serverProfileName)
-    }
-    val referencePhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) viewModel.setReferenceImage(uri)
     }
     fun launchImagePicker(launcher: androidx.activity.result.ActivityResultLauncher<PickVisualMediaRequest>) {
         runCatching {
@@ -183,7 +168,7 @@ fun AvatarStudioScreen(
     }
 
     // Cycle preview across the core moods so the user sees every pose and clip live.
-    LaunchedEffect(avatarState.updatedAt, activePet?.slug) {
+    LaunchedEffect(avatarState.updatedAt) {
         previewMood = AgentMood.IDLE
         val order = listOf(
             AgentMood.IDLE,
@@ -238,8 +223,7 @@ fun AvatarStudioScreen(
                         )
                     }
                     if (avatarState.source != AvatarSource.PRESET ||
-                        avatarState.preset != AvatarPreset.DEFAULT ||
-                        activePet != null
+                        avatarState.preset != AvatarPreset.DEFAULT
                     ) {
                         DropdownMenuItem(
                             text = {
@@ -273,7 +257,7 @@ fun AvatarStudioScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val pop = remember { Animatable(1f) }
-                    LaunchedEffect(avatarState.updatedAt, activePet?.slug) {
+                    LaunchedEffect(avatarState.updatedAt) {
                         if (avatarState.updatedAt > 0L) {
                             pop.snapTo(0.84f)
                             pop.animateTo(
@@ -289,7 +273,6 @@ fun AvatarStudioScreen(
                         state = avatarState,
                         mood = previewMood,
                         discSize = 148.dp,
-                        petSprite = activePet,
                         modifier = Modifier.scale(pop.value),
                     )
                     Spacer(Modifier.height(10.dp))
@@ -308,7 +291,7 @@ fun AvatarStudioScreen(
                 }
             }
 
-            // 3 nested mode tabs: Auto | Hermes Pet | Custom
+            // 2 nested mode tabs: Auto | Custom
             item(key = "tabs") {
                 SingleChoiceSegmentedButtonRow(
                     modifier = Modifier
@@ -317,7 +300,6 @@ fun AvatarStudioScreen(
                 ) {
                     val tabs = listOf(
                         AvatarStudioTab.AUTO to R.string.avatar_tab_auto,
-                        AvatarStudioTab.HERMES_PET to R.string.avatar_tab_hermes_pet,
                         AvatarStudioTab.CUSTOM to R.string.avatar_tab_custom,
                     )
                     tabs.forEachIndexed { index, (tab, labelRes) ->
@@ -413,61 +395,6 @@ fun AvatarStudioScreen(
                                     )
                                 }
                             }
-                        }
-                    }
-                }
-
-                AvatarStudioTab.HERMES_PET -> {
-                    val isPetSourceActive = avatarState.source == AvatarSource.HERMES_PET
-                    item(key = "tab-hermes-pet-header") {
-                        Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                            HermesPetGalleryHeader(
-                                activePet = activePet,
-                                isPetSourceActive = isPetSourceActive,
-                                gallery = petGallery,
-                                galleryLoading = galleryLoading,
-                                busy = busy,
-                                onRefreshGallery = { viewModel.loadHermesPets(force = true) },
-                                onDisablePet = { viewModel.resetToDefault(serverProfileName) },
-                            )
-                        }
-                    }
-                    val petRows = petGallery?.pets.orEmpty().chunked(3)
-                    itemsIndexed(
-                        items = petRows,
-                        key = { idx, row -> "pet-row:$idx:" + row.joinToString(",") { it.slug } },
-                    ) { _, rowEntries ->
-                        HermesPetGalleryRow(
-                            rowEntries = rowEntries,
-                            activePet = activePet,
-                            isPetSourceActive = isPetSourceActive,
-                            thumbs = petThumbs,
-                            busy = busy,
-                            onLoadThumb = viewModel::loadPetThumb,
-                            onSelectPet = viewModel::selectHermesPet,
-                        )
-                    }
-                    item(key = "tab-hermes-pet-gen") {
-                        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                            HorizontalDivider()
-                            Spacer(Modifier.height(14.dp))
-                            HermesAutoGeneratorSection(
-                                genStatus = genStatus,
-                                gen = genState,
-                                previewMood = previewMood,
-                                busy = busy,
-                                onPromptChange = viewModel::setGenPrompt,
-                                onPetNameChange = viewModel::setGenPetName,
-                                onPickReferencePhoto = { launchImagePicker(referencePhotoPicker) },
-                                onClearReferencePhoto = { viewModel.setReferenceImage(null) },
-                                onProviderSelect = viewModel::setGenProvider,
-                                onGenerateDrafts = viewModel::startGenerateDrafts,
-                                onSelectDraft = viewModel::selectDraft,
-                                onHatch = viewModel::startHatch,
-                                onAdoptHatched = viewModel::adoptHatched,
-                                onDiscardHatched = viewModel::discardHatched,
-                                onCancelGen = viewModel::cancelGeneration,
-                            )
                         }
                     }
                 }

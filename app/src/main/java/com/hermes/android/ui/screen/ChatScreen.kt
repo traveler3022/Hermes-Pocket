@@ -293,7 +293,6 @@ fun ChatScreen(
     val profilesState by profilesViewModel.uiState.collectAsStateWithLifecycle()
     val activeProfile by profilesViewModel.active.collectAsStateWithLifecycle()
     val avatarState by avatarViewModel.state.collectAsStateWithLifecycle()
-    val activePet by avatarViewModel.activePet.collectAsStateWithLifecycle()
     val avatarSize by avatarViewModel.avatarSize.collectAsStateWithLifecycle()
     // Null (the plain "Hermes" title) until the list is in, and for the default profile.
     val resolvedProfile = profilesState.profiles
@@ -961,7 +960,6 @@ fun ChatScreen(
                                     state = avatarState,
                                     mood = agentMood,
                                     discSize = avatarDiscDp,
-                                    petSprite = activePet,
                                     contentDescription = stringResource(R.string.avatar_studio_title),
                                     onClick = onNavigateToAvatarStudio,
                                 )

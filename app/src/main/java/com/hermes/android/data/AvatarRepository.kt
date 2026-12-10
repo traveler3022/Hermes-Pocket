@@ -157,18 +157,6 @@ class AvatarRepository @Inject constructor(
         }
     }
 
-    override suspend fun activateHermesPet() {
-        val key = _activeProfile.value
-        withContext(Dispatchers.IO) {
-            ioMutex.withLock {
-                val current = readProfileState(key)
-                val dir = profileDir(key)
-                writeMeta(dir, source = AvatarSource.HERMES_PET, preset = current.preset)
-                publishState(key)
-            }
-        }
-    }
-
     override suspend fun importOwnClip(uri: Uri): OwnClipImportResult =
         withContext(Dispatchers.IO) {
             val probe = probeClip(uri)
@@ -370,7 +358,6 @@ class AvatarRepository @Inject constructor(
         val resolvedSource = when (savedSource) {
             AvatarSource.PHOTO -> if (base != null) AvatarSource.PHOTO else AvatarSource.PRESET
             AvatarSource.CUSTOM_CLIP -> if (own != null || moodClips.isNotEmpty()) AvatarSource.CUSTOM_CLIP else AvatarSource.PRESET
-            AvatarSource.HERMES_PET -> AvatarSource.HERMES_PET
             AvatarSource.PRESET -> AvatarSource.PRESET
             null -> when {
                 own != null || moodClips.isNotEmpty() -> AvatarSource.CUSTOM_CLIP

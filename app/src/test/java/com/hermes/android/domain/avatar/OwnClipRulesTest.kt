@@ -85,20 +85,6 @@ class OwnClipRulesTest {
     }
 
     @Test
-    fun petSpriteLayoutResolvesMoodRowsAndFallback() {
-        val rows = listOf("idle", "running-right", "waving", "failed", "waiting")
-        val byState = mapOf("idle" to 4, "run" to 6, "wave" to 5, "failed" to 0, "waiting" to 3)
-        val byRow = mapOf("running-right" to 8)
-
-        assertEquals(0 to 4, PetSpriteLayout.resolveRowAndFrames(AgentMood.IDLE, rows, 6, byState, byRow))
-        assertEquals(1 to 8, PetSpriteLayout.resolveRowAndFrames(AgentMood.WORKING, rows, 6, byState, byRow))
-        assertEquals(2 to 5, PetSpriteLayout.resolveRowAndFrames(AgentMood.HAPPY, rows, 6, byState, byRow))
-        assertEquals(4 to 3, PetSpriteLayout.resolveRowAndFrames(AgentMood.WAITING, rows, 6, byState, byRow))
-        // Empty failed row (0 frames) falls back cleanly to idle instead of blank flash.
-        assertEquals(0 to 4, PetSpriteLayout.resolveRowAndFrames(AgentMood.ERROR, rows, 6, byState, byRow))
-    }
-
-    @Test
     fun sharedMoodClipFallbackInheritsIdleAndWorking() {
         val idleClip = AvatarClip("/tmp/idle.mp4", 1L)
         val workingClip = AvatarClip("/tmp/working.mp4", 2L)

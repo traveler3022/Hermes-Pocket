@@ -63,7 +63,7 @@ class CanonicalGatewayProtocolTest {
     }
 
     @Test
-    fun `session list merges live and paginated stored scopes deduplicating by id`() = runTest {
+    fun `session list merges live and paginated stored scopes preserving picker fields and running flag`() = runTest {
         val proto = canonicalProtocol()
         val calls = mutableListOf<WireCall>()
 
@@ -90,8 +90,14 @@ class CanonicalGatewayProtocolTest {
                         put(
                             "sessions",
                             buildJsonArray {
-                                // Duplicate of live-1 must keep live row
-                                add(buildJsonObject { put("id", "live-1"); put("started_at", 300.0); put("running", false) })
+                                add(
+                                    buildJsonObject {
+                                        put("id", "live-1")
+                                        put("started_at", 300.0)
+                                        put("running", false)
+                                        put("preview", "hello preview")
+                                    },
+                                )
                                 add(buildJsonObject { put("id", "old-1"); put("started_at", 200.0); put("running", false) })
                             },
                         )
@@ -110,18 +116,52 @@ class CanonicalGatewayProtocolTest {
             }
         } as JsonObject
 
-        // Page limits are clamped to <= 200 (gateway/session_controls.py enforces 1..200)
+        // Page limits clamped to 200; live skips picker=true while stored sets picker=true.
         assertEquals(3, calls.size)
-        assertEquals(200, calls[0].params["limit"]?.jsonPrimitive?.intOrNull)
-        assertEquals("live", calls[0].params["scope"]?.jsonPrimitive?.contentOrNull)
-        assertEquals(true, calls[0].params["picker"]?.jsonPrimitive?.booleanOrNull)
-        assertEquals(200, calls[1].params["limit"]?.jsonPrimitive?.intOrNull)
-        assertEquals("stored", calls[1].params["scope"]?.jsonPrimitive?.contentOrNull)
-        assertEquals("cur-2", calls[2].params["cursor"]?.jsonPrimitive?.contentOrNull)
+        val liveCall = calls.first { it.params["scope"]?.jsonPrimitive?.contentOrNull == "live" }
+        val storedCalls = calls.filter { it.params["scope"]?.jsonPrimitive?.contentOrNull == "stored" }
+        assertEquals(200, liveCall.params["limit"]?.jsonPrimitive?.intOrNull)
+        assertNull(liveCall.params["picker"])
+        assertEquals(2, storedCalls.size)
+        assertEquals(true, storedCalls[0].params["picker"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals("cur-2", storedCalls[1].params["cursor"]?.jsonPrimitive?.contentOrNull)
 
         val rows = result["sessions"]!!.jsonArray.map { it.jsonObject }
         assertEquals(listOf("live-1", "old-1", "old-2"), rows.map { it["id"]!!.jsonPrimitive.content })
         assertEquals(true, rows[0]["running"]!!.jsonPrimitive.booleanOrNull)
+        assertEquals("hello preview", rows[0]["preview"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `session list default page limit stops after first stored page even with next_cursor`() = runTest {
+        val proto = canonicalProtocol()
+        val calls = mutableListOf<WireCall>()
+
+        val result = proto.execute(
+            method = GatewayMethods.SESSION_LIST,
+            params = emptyMap(),
+            currentSessionId = null,
+        ) { method, params, track ->
+            calls += WireCall(method, params, track)
+            when (params["scope"]?.jsonPrimitive?.contentOrNull) {
+                "live" -> buildJsonObject { put("sessions", buildJsonArray {}) }
+                "stored" -> buildJsonObject {
+                    put("next_cursor", "cur-2")
+                    put(
+                        "sessions",
+                        buildJsonArray {
+                            repeat(200) { i ->
+                                add(buildJsonObject { put("id", "s-$i"); put("started_at", (200 - i).toDouble()) })
+                            }
+                        },
+                    )
+                }
+                else -> error("unexpected scope")
+            }
+        } as JsonObject
+
+        assertEquals(2, calls.size)
+        assertEquals(200, result["sessions"]!!.jsonArray.size)
     }
 
     @Test
@@ -269,7 +309,6 @@ class CanonicalGatewayProtocolTest {
         val proto = canonicalProtocol("req-rewind", "sub-1")
         val calls = mutableListOf<WireCall>()
 
-        // Prime session revision/generation via resume
         proto.execute(
             method = GatewayMethods.SESSION_RESUME,
             params = mapOf("session_id" to JsonPrimitive("s1")),
@@ -354,12 +393,10 @@ class CanonicalGatewayProtocolTest {
         val proto = canonicalProtocol("r1", "r2", "r3", "r4", "r5", "r6")
         val calls = mutableListOf<WireCall>()
 
-        // Prime s1
         proto.execute(GatewayMethods.SESSION_RESUME, mapOf("session_id" to JsonPrimitive("s1")), null) { _, _, _ ->
             buildJsonObject { put("session_id", "s1"); put("revision", 1); put("execution_generation", 2) }
         }
 
-        // Branch
         val branched = proto.execute(
             GatewayMethods.SESSION_BRANCH,
             mapOf("session_id" to JsonPrimitive("s1")),
@@ -371,7 +408,6 @@ class CanonicalGatewayProtocolTest {
         assertEquals("s2", branched["session_id"]?.jsonPrimitive?.contentOrNull)
         assertEquals("branch", calls.last().params["operation"]?.jsonPrimitive?.contentOrNull)
 
-        // Compress
         val compressed = proto.execute(
             GatewayMethods.SESSION_COMPRESS,
             mapOf("session_id" to JsonPrimitive("s1"), "focus_topic" to JsonPrimitive("auth")),
@@ -383,7 +419,6 @@ class CanonicalGatewayProtocolTest {
         assertEquals("compressed", compressed["status"]?.jsonPrimitive?.contentOrNull)
         assertEquals("auth", calls.last().params["payload"]?.jsonObject?.get("focus")?.jsonPrimitive?.contentOrNull)
 
-        // Archive, Rename, Workspace Move
         proto.execute(GatewayMethods.SESSION_ARCHIVE, mapOf("session_id" to JsonPrimitive("s1"), "archived" to JsonPrimitive(true)), "s1") { m, p, t ->
             calls += WireCall(m, p, t); buildJsonObject { put("session_id", "s1"); put("revision", 4) }
         }
@@ -400,7 +435,6 @@ class CanonicalGatewayProtocolTest {
         assertEquals("workspace", calls.last().params["operation"]?.jsonPrimitive?.contentOrNull)
         assertEquals("/work", calls.last().params["payload"]?.jsonObject?.get("cwd")?.jsonPrimitive?.contentOrNull)
 
-        // Undo
         val undone = proto.execute(GatewayMethods.SESSION_UNDO, mapOf("session_id" to JsonPrimitive("s1")), "s1") { m, p, t ->
             calls += WireCall(m, p, t)
             if (m == GatewayMethods.SESSION_HISTORY) {
@@ -476,7 +510,6 @@ class CanonicalGatewayProtocolTest {
         assertEquals("prm-9", cancelEvent.requestId)
         assertEquals("approval", cancelEvent.method)
 
-        // Direct protocol test for approval.respond wire translation
         val proto = canonicalProtocol()
         proto.observeEvent(
             eventType = "approval.request",
@@ -504,5 +537,341 @@ class CanonicalGatewayProtocolTest {
         assertEquals("once", sent.single().params["choice"]?.jsonPrimitive?.contentOrNull)
         assertNull(sent.single().params["all"])
         assertNull(sent.single().params["request_id"])
+    }
+
+    @Test
+    fun `config set model translates to session mutate with confirmation handshake and deferred flag`() = runTest {
+        val proto = canonicalProtocol("req-m1", "req-m2", "req-m3")
+        proto.observeEvent(
+            eventType = "session.info",
+            sid = "s1",
+            outerParams = buildJsonObject { put("execution_generation", 2) },
+            payload = buildJsonObject { put("revision", 3) },
+        )
+        val calls = mutableListOf<WireCall>()
+
+        val ask = proto.execute(
+            method = GatewayMethods.CONFIG_SET,
+            params = mapOf(
+                "session_id" to JsonPrimitive("s1"),
+                "key" to JsonPrimitive("model"),
+                "value" to JsonPrimitive("claude-opus-4-6 --provider anthropic"),
+            ),
+            currentSessionId = "s1",
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            buildJsonObject {
+                put("session_id", "s1")
+                put("operation", "model")
+                put("status", "confirmation_required")
+                put("confirm", "tok-99")
+                put("confirm_message", "Expensive model")
+            }
+        } as JsonObject
+
+        assertEquals(GatewayMethods.SESSION_MUTATE, calls[0].method)
+        assertEquals("model", calls[0].params["operation"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(3L, calls[0].params["expected_revision"]?.jsonPrimitive?.longOrNull)
+        assertEquals(2L, calls[0].params["expected_generation"]?.jsonPrimitive?.longOrNull)
+        val firstPayload = calls[0].params["payload"]!!.jsonObject
+        assertEquals("claude-opus-4-6", firstPayload["model"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("anthropic", firstPayload["provider"]?.jsonPrimitive?.contentOrNull)
+        assertNull(firstPayload["confirm"])
+        assertEquals(true, ask["confirm_required"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals("Expensive model", ask["confirm_message"]?.jsonPrimitive?.contentOrNull)
+
+        val applied = proto.execute(
+            method = GatewayMethods.CONFIG_SET,
+            params = mapOf(
+                "session_id" to JsonPrimitive("s1"),
+                "key" to JsonPrimitive("model"),
+                "value" to JsonPrimitive("claude-opus-4-6 --provider anthropic"),
+                "confirm_expensive_model" to JsonPrimitive(true),
+            ),
+            currentSessionId = "s1",
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            buildJsonObject {
+                put("session_id", "s1")
+                put("operation", "model")
+                put("revision", 4)
+                put("execution_generation", 3)
+                put("model", "claude-opus-4-6")
+                put("provider", "anthropic")
+            }
+        } as JsonObject
+
+        val secondPayload = calls[1].params["payload"]!!.jsonObject
+        assertEquals("tok-99", secondPayload["confirm"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(true, applied["ok"]?.jsonPrimitive?.booleanOrNull)
+
+        val deferred = proto.execute(
+            method = GatewayMethods.CONFIG_SET,
+            params = mapOf(
+                "session_id" to JsonPrimitive("s1"),
+                "key" to JsonPrimitive("model"),
+                "value" to JsonPrimitive("claude-opus-4-6 --provider anthropic"),
+                "confirm_expensive_model" to JsonPrimitive(true),
+            ),
+            currentSessionId = "s1",
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            buildJsonObject {
+                put("session_id", "s1")
+                put("operation", "model")
+                put("status", "deferred")
+            }
+        } as JsonObject
+
+        assertEquals(4L, calls[2].params["expected_revision"]?.jsonPrimitive?.longOrNull)
+        assertEquals(3L, calls[2].params["expected_generation"]?.jsonPrimitive?.longOrNull)
+        assertNull(calls[2].params["payload"]!!.jsonObject["confirm"])
+        assertEquals(true, deferred["deferred"]?.jsonPrimitive?.booleanOrNull)
+    }
+
+    @Test
+    fun `config set model with global flag is not downgraded to session mutate`() = runTest {
+        val proto = canonicalProtocol()
+        val calls = mutableListOf<WireCall>()
+
+        proto.execute(
+            method = GatewayMethods.CONFIG_SET,
+            params = mapOf(
+                "session_id" to JsonPrimitive("s1"),
+                "key" to JsonPrimitive("model"),
+                "value" to JsonPrimitive("gpt-5 --provider openai --global"),
+            ),
+            currentSessionId = "s1",
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            buildJsonObject { put("ok", true) }
+        }
+
+        assertEquals(1, calls.size)
+        assertEquals(GatewayMethods.CONFIG_SET, calls[0].method)
+    }
+
+    @Test
+    fun `slash exec model translates to session mutate and formats exec output`() = runTest {
+        val proto = canonicalProtocol("req-slash-1")
+        proto.observeEvent(
+            eventType = "session.info",
+            sid = "s1",
+            outerParams = buildJsonObject { put("execution_generation", 1) },
+            payload = buildJsonObject { put("revision", 2) },
+        )
+        val calls = mutableListOf<WireCall>()
+
+        val res = proto.execute(
+            method = GatewayMethods.SLASH_EXEC,
+            params = mapOf(
+                "session_id" to JsonPrimitive("s1"),
+                "command" to JsonPrimitive("model gpt-5 --provider openrouter"),
+            ),
+            currentSessionId = "s1",
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            buildJsonObject {
+                put("session_id", "s1")
+                put("operation", "model")
+                put("revision", 3)
+                put("execution_generation", 2)
+                put("model", "gpt-5")
+                put("provider", "openrouter")
+            }
+        } as JsonObject
+
+        assertEquals(GatewayMethods.SESSION_MUTATE, calls.single().method)
+        assertEquals("model", calls.single().params["operation"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("exec", res["type"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("model: gpt-5 (openrouter)", res["output"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `config set reasoning uses session mutate for session scope and live session with global scope when sessionless`() = runTest {
+        val proto = canonicalProtocol("req-r1")
+        proto.observeEvent(
+            eventType = "session.info",
+            sid = "s1",
+            outerParams = buildJsonObject { put("execution_generation", 2) },
+            payload = buildJsonObject { put("revision", 5) },
+        )
+        val calls = mutableListOf<WireCall>()
+
+        val sessionRes = proto.execute(
+            method = GatewayMethods.CONFIG_SET,
+            params = mapOf(
+                "session_id" to JsonPrimitive("s1"),
+                "key" to JsonPrimitive("reasoning"),
+                "value" to JsonPrimitive("high"),
+            ),
+            currentSessionId = "s1",
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            buildJsonObject {
+                put("session_id", "s1")
+                put("operation", "reasoning")
+                put("revision", 6)
+                put("execution_generation", 3)
+                put("effort", "high")
+            }
+        } as JsonObject
+
+        assertEquals(GatewayMethods.SESSION_MUTATE, calls[0].method)
+        assertEquals("reasoning", calls[0].params["operation"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("high", calls[0].params["payload"]!!.jsonObject["effort"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("high", sessionRes["value"]?.jsonPrimitive?.contentOrNull)
+
+        proto.execute(
+            method = GatewayMethods.CONFIG_SET,
+            params = mapOf(
+                "key" to JsonPrimitive("reasoning"),
+                "value" to JsonPrimitive("high"),
+            ),
+            currentSessionId = "s1",
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            buildJsonObject { put("key", "reasoning"); put("value", "high"); put("scope", "global") }
+        }
+
+        assertEquals(GatewayMethods.CONFIG_SET, calls[1].method)
+        assertEquals("s1", calls[1].params["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("global", calls[1].params["scope"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `config get personality projects display personality from full config`() = runTest {
+        val proto = canonicalProtocol()
+        val calls = mutableListOf<WireCall>()
+
+        val res = proto.execute(
+            method = GatewayMethods.CONFIG_GET,
+            params = mapOf("key" to JsonPrimitive("personality"), "profile" to JsonPrimitive("coder")),
+            currentSessionId = null,
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            buildJsonObject {
+                putJsonObject("config") {
+                    putJsonObject("display") {
+                        put("personality", "pirate")
+                    }
+                }
+            }
+        } as JsonObject
+
+        assertEquals(GatewayMethods.CONFIG_GET, calls.single().method)
+        assertEquals("full", calls.single().params["key"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("coder", calls.single().params["profile"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("pirate", res["value"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `shell exec and reload env borrow scratch session when no live session exists or candidate is stale`() = runTest {
+        val proto = canonicalProtocol("req-c1", "req-c2")
+        val calls = mutableListOf<WireCall>()
+
+        val res = proto.execute(
+            method = GatewayMethods.SHELL_EXEC,
+            params = mapOf("command" to JsonPrimitive("cat ~/.hermes/memories/USER.md")),
+            currentSessionId = "dead-sid",
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            when (m) {
+                GatewayMethods.SHELL_EXEC -> {
+                    val sid = p["session_id"]?.jsonPrimitive?.contentOrNull
+                    if (sid == "dead-sid") {
+                        throw GatewayException(
+                            "RPC error 4001: not_found",
+                            code = 4001,
+                            rpcMessage = "not_found",
+                            errorData = buildJsonObject { put("reason", "not_found") },
+                        )
+                    }
+                    buildJsonObject { put("stdout", "hello"); put("stderr", ""); put("code", 0) }
+                }
+                GatewayMethods.SESSION_CREATE -> buildJsonObject {
+                    put("session_id", "scratch-1")
+                    put("stored_session_id", "scratch-1")
+                    put("subscription_id", "sub-scratch")
+                    put("revision", 0)
+                    put("execution_generation", 0)
+                    put("running", false)
+                    put("message_count", 0)
+                    put("messages", buildJsonArray {})
+                    putJsonObject("info") {}
+                }
+                GatewayMethods.SESSION_DETACH -> buildJsonObject { put("detached", true) }
+                else -> buildJsonObject {}
+            }
+        } as JsonObject
+
+        assertEquals("hello", res["stdout"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(GatewayMethods.SHELL_EXEC, calls[0].method)
+        assertEquals("dead-sid", calls[0].params["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(GatewayMethods.SESSION_CREATE, calls[1].method)
+        assertEquals(false, calls[1].track)
+        assertEquals(true, calls[1].params["hidden"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals(GatewayMethods.SHELL_EXEC, calls[2].method)
+        assertEquals("scratch-1", calls[2].params["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(GatewayMethods.SESSION_DETACH, calls[3].method)
+        assertEquals("sub-scratch", calls[3].params["subscription_id"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `slash branch and compress translate to session mutate and groups retry resolves pending action`() = runTest {
+        val proto = canonicalProtocol("req-b1", "req-k1")
+        proto.observeEvent(
+            eventType = "session.info",
+            sid = "s1",
+            outerParams = buildJsonObject { put("execution_generation", 1) },
+            payload = buildJsonObject { put("revision", 4) },
+        )
+        val calls = mutableListOf<WireCall>()
+
+        val branchRes = proto.execute(
+            method = GatewayMethods.SLASH_EXEC,
+            params = mapOf("session_id" to JsonPrimitive("s1"), "command" to JsonPrimitive("/branch Try plan B")),
+            currentSessionId = "s1",
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            buildJsonObject {
+                put("session_id", "s1")
+                put("operation", "branch")
+                put("revision", 5)
+                put("branched_session_id", "s2")
+                put("copied_messages", 6)
+            }
+        } as JsonObject
+
+        assertEquals("exec", branchRes["type"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("branch: s2", branchRes["output"]?.jsonPrimitive?.contentOrNull)
+
+        proto.execute(
+            method = GatewayMethods.GROUPS_RETRY,
+            params = mapOf("room_id" to JsonPrimitive("room-1"), "task_id" to JsonPrimitive("task-9")),
+            currentSessionId = null,
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            when (m) {
+                GatewayMethods.GROUPS_STATE -> buildJsonObject {
+                    putJsonObject("driver_status") {
+                        put("pending_actions", buildJsonArray {
+                            add(buildJsonObject {
+                                put("kind", "retry")
+                                put("task_id", "task-9")
+                                put("member_id", "m-coder")
+                                put("execution_generation", 7)
+                            })
+                        })
+                    }
+                }
+                else -> buildJsonObject { put("ok", true) }
+            }
+        }
+
+        val retryCall = calls.last()
+        assertEquals(GatewayMethods.GROUPS_RETRY, retryCall.method)
+        assertEquals("m-coder", retryCall.params["member_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(7L, retryCall.params["execution_generation"]?.jsonPrimitive?.longOrNull)
     }
 }

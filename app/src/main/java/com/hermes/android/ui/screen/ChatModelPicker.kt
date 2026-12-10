@@ -85,7 +85,9 @@ internal fun ChatModelPicker(
     // (its running model, not config.yaml's default, is what the sheet must show).
     val connected = chat.connectionState == ChatConnectionState.Connected
     LaunchedEffect(showSheet, chat.activeSessionId, connected) {
-        if (showSheet || (connected && state.models.isEmpty())) viewModel.load(chat.activeSessionId)
+        if (showSheet || (connected && state.models.isEmpty() && !state.isLoading)) {
+            viewModel.load(chat.activeSessionId)
+        }
     }
     LaunchedEffect(state.notice) {
         state.notice?.let { notice ->
