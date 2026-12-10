@@ -40,6 +40,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.hermes.android.R
+import androidx.compose.material.icons.filled.Face
+import com.hermes.android.domain.avatar.AvatarSize
+import com.hermes.android.ui.avatar.labelRes
 import com.hermes.android.ui.icons.filled.Language
 import com.hermes.android.i18n.AppLanguage
 import com.hermes.android.ui.i18n.AppLanguageState
@@ -57,6 +60,9 @@ internal fun GeneralTab(
     appLanguageState: AppLanguageState? = null,
     onOpenLanguage: () -> Unit = {},
     onOpenDrawer: () -> Unit = {},
+    onOpenAvatarStudio: () -> Unit = {},
+    avatarSize: AvatarSize = AvatarSize.DEFAULT,
+    onSelectAvatarSize: (AvatarSize) -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -78,11 +84,46 @@ internal fun GeneralTab(
         // What the chat drawer shows: tiles, topics, pinned, projects, filters.
         SettingsCardGroup {
             SettingsNavRow(
+                title = stringResource(R.string.avatar_studio_title),
+                subtitle = stringResource(R.string.avatar_studio_settings_subtitle),
+                icon = androidx.compose.material.icons.Icons.Default.Face,
+                onClick = onOpenAvatarStudio,
+            )
+            com.hermes.android.ui.design.GroupDivider(startIndent = 62.dp)
+            SettingsNavRow(
                 title = stringResource(R.string.drawer_settings_title),
                 subtitle = stringResource(R.string.drawer_settings_subtitle),
                 icon = com.hermes.android.ui.design.HxIcons.LayoutGrid,
                 onClick = onOpenDrawer,
             )
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = com.hermes.android.ui.design.settingsCardColor()),
+        ) {
+            Column(
+                modifier = Modifier.padding(com.hermes.android.ui.design.HxSpace.inner),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.avatar_size_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    AvatarSize.entries.forEach { option ->
+                        androidx.compose.material3.FilterChip(
+                            selected = avatarSize == option,
+                            onClick = { onSelectAvatarSize(option) },
+                            label = { Text(stringResource(option.labelRes()), maxLines = 1) },
+                        )
+                    }
+                }
+            }
         }
 
         if (themeModeState != null) {

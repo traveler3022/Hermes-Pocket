@@ -169,6 +169,7 @@ fun ChatScreen(
     onNavigateToGroups: () -> Unit = {},
     onNavigateToKanban: () -> Unit = {},
     onNavigateToMedia: () -> Unit = {},
+    onNavigateToAvatarStudio: () -> Unit = {},
     sharedText: String? = null,
     onSharedTextTaken: () -> Unit = {},
     resumeSessionId: String? = null,
@@ -187,6 +188,7 @@ fun ChatScreen(
     subagents: com.hermes.android.ui.viewmodel.SubagentViewModel = hiltViewModel(),
     topicsViewModel: com.hermes.android.ui.viewmodel.TopicsViewModel = hiltViewModel(),
     drawerLayoutViewModel: com.hermes.android.ui.viewmodel.DrawerLayoutViewModel = hiltViewModel(),
+    avatarViewModel: com.hermes.android.ui.viewmodel.AvatarViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val subagentSheet by subagents.sheet.collectAsStateWithLifecycle()
@@ -290,10 +292,16 @@ fun ChatScreen(
     val kanbanSwitchedOn by viewModel.kanbanSwitchedOn.collectAsStateWithLifecycle()
     val profilesState by profilesViewModel.uiState.collectAsStateWithLifecycle()
     val activeProfile by profilesViewModel.active.collectAsStateWithLifecycle()
+    val avatarState by avatarViewModel.state.collectAsStateWithLifecycle()
+    val avatarSize by avatarViewModel.avatarSize.collectAsStateWithLifecycle()
     // Null (the plain "Hermes" title) until the list is in, and for the default profile.
-    val activeProfileTitle = profilesState.profiles
+    val resolvedProfile = profilesState.profiles
         .firstOrNull { if (activeProfile == null) it.isDefault else it.name == activeProfile }
-        ?.title
+    val activeProfileTitle = resolvedProfile?.title
+    val activeProfileServerAvatar = (resolvedProfile?.name ?: activeProfile)?.let { profilesState.avatars[it] }
+    val hasPendingInteractive = uiState.messages.any {
+        it is ChatMessage.InteractiveRequest && !it.answered && !it.expired
+    }
 
     // Feature #4: Detect if user has scrolled away from bottom
     val showScrollToBottom by remember {
@@ -872,106 +880,171 @@ fun ChatScreen(
                         )
                         .statusBarsPadding(),
                 ) {
-                    // Floating chrome instead of a flat Material app bar: two
-                    // shadowed circles either side of the status pill, same
-                    // language as the composer's own floating controls, so
-                    // the top and bottom of the screen read as one design
-                    // instead of "system bar" + "custom bar".
-                    Row(
+                    // Floating chrome instead of a flat Material app bar: circular buttons
+                    // anchored to the top corners, with the live agent avatar disc and name
+                    // pill dead-center between them (collapses back to the compact status
+                    // indicator when avatar size is set to Hidden).
+                    val avatarDiscDp = avatarSize.discDp?.dp
+                    val agentMood = com.hermes.android.ui.avatar.rememberAgentMood(
+                        isWorking = uiState.isSending || agentActivity != null,
+                        isWaiting = uiState.pendingApproval != null || hasPendingInteractive,
+                        hasError = uiState.errorEvent != null || uiState.connectionState == ChatConnectionState.Failed,
+                    )
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (!wideLayout) HxHeaderCircleButton(
-                            icon = HxIcons.MenuShort,
-                            contentDescription = stringResource(R.string.sessions),
-                            onClick = { scope.launch { drawerState.open() } },
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 12.dp)
-                                .clickable { onNavigateToRuntime() },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                if (agentActivity != null) {
-                                    AgentWorkingIndicator(agentActivity)
-                                } else {
-                                    ConnectionIndicator(
-                                        state = uiState.connectionState,
-                                        connectingSince = uiState.connectingSince,
-                                        bootEstimateMs = uiState.bootEstimateMs,
-                                    )
+                        if (!wideLayout) {
+                            Box(Modifier.align(Alignment.TopStart)) {
+                                HxHeaderCircleButton(
+                                    icon = HxIcons.MenuShort,
+                                    contentDescription = stringResource(R.string.sessions),
+                                    onClick = { scope.launch { drawerState.open() } },
+                                )
+                            }
+                        }
+                        if (avatarDiscDp != null) {
+                            val pillStatus = when {
+                                agentMood == com.hermes.android.domain.avatar.AgentMood.WAITING ->
+                                    stringResource(R.string.avatar_mood_waiting)
+                                uiState.isSending ->
+                                    uiState.thinkingStatus.ifBlank { stringResource(R.string.avatar_mood_working) }
+                                else -> null
+                            }
+                            val pillStatusColor = if (agentMood == com.hermes.android.domain.avatar.AgentMood.WAITING) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(horizontal = 96.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                com.hermes.android.ui.avatar.AgentAvatarDisc(
+                                    state = avatarState,
+                                    mood = agentMood,
+                                    discSize = avatarDiscDp,
+                                    serverAvatarBytes = activeProfileServerAvatar,
+                                    contentDescription = stringResource(R.string.avatar_studio_title),
+                                    onClick = onNavigateToAvatarStudio,
+                                )
+                                com.hermes.android.ui.avatar.AvatarNamePill(
+                                    name = activeProfileTitle ?: stringResource(R.string.app_name),
+                                    statusLine = pillStatus,
+                                    statusColor = pillStatusColor,
+                                    overlapDisc = true,
+                                    onClick = {
+                                        if (uiState.connectionState != ChatConnectionState.Connected) {
+                                            onNavigateToRuntime()
+                                        } else {
+                                            showProfiles = true
+                                        }
+                                    },
+                                )
+                                if (uiState.connectionState != ChatConnectionState.Connected) {
+                                    Box(Modifier.clickable { onNavigateToRuntime() }) {
+                                        ConnectionIndicator(
+                                            state = uiState.connectionState,
+                                            connectingSince = uiState.connectingSince,
+                                            bootEstimateMs = uiState.bootEstimateMs,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(horizontal = 96.dp)
+                                    .clickable { onNavigateToRuntime() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    if (agentActivity != null) {
+                                        AgentWorkingIndicator(agentActivity)
+                                    } else {
+                                        ConnectionIndicator(
+                                            state = uiState.connectionState,
+                                            connectingSince = uiState.connectingSince,
+                                            bootEstimateMs = uiState.bootEstimateMs,
+                                        )
+                                    }
                                 }
                             }
                         }
-                        HxHeaderCircleButton(
-                            icon = HxIcons.NewChat,
-                            contentDescription = stringResource(R.string.new_chat),
-                            onClick = {
-                                confirmTick()
-                                viewModel.newConversation()
-                            },
-                            iconSize = 25.dp,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        // Context and search moved behind ⋮ so the bar keeps
-                        // only new chat; nothing the old buttons did is gone.
-                        Box {
-                            var showOverflow by remember { mutableStateOf(false) }
+                        Row(
+                            modifier = Modifier.align(Alignment.TopEnd),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             HxHeaderCircleButton(
-                                icon = if (uiState.showSearch) Icons.Default.Close else Icons.Default.MoreVert,
-                                contentDescription = if (uiState.showSearch) stringResource(R.string.close_search) else stringResource(R.string.more),
+                                icon = HxIcons.NewChat,
+                                contentDescription = stringResource(R.string.new_chat),
                                 onClick = {
-                                    if (uiState.showSearch) viewModel.toggleSearch() else showOverflow = true
+                                    confirmTick()
+                                    viewModel.newConversation()
                                 },
+                                iconSize = 25.dp,
                             )
-                            DropdownMenu(
-                                expanded = showOverflow,
-                                onDismissRequest = { showOverflow = false },
-                            ) {
-                                // A topic's chat starts fresh in place: the topic stays, its chat is filed away.
-                                openTopic?.let { topic ->
+                            Spacer(Modifier.width(8.dp))
+                            // Context and search moved behind ⋮ so the bar keeps
+                            // only new chat; nothing the old buttons did is gone.
+                            Box {
+                                var showOverflow by remember { mutableStateOf(false) }
+                                HxHeaderCircleButton(
+                                    icon = if (uiState.showSearch) Icons.Default.Close else Icons.Default.MoreVert,
+                                    contentDescription = if (uiState.showSearch) stringResource(R.string.close_search) else stringResource(R.string.more),
+                                    onClick = {
+                                        if (uiState.showSearch) viewModel.toggleSearch() else showOverflow = true
+                                    },
+                                )
+                                DropdownMenu(
+                                    expanded = showOverflow,
+                                    onDismissRequest = { showOverflow = false },
+                                ) {
+                                    // A topic's chat starts fresh in place: the topic stays, its chat is filed away.
+                                    openTopic?.let { topic ->
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.topic_start_fresh)) },
+                                            leadingIcon = { Icon(HxIcons.RotateCcw, contentDescription = null) },
+                                            onClick = {
+                                                showOverflow = false
+                                                topicFreshTarget = topic
+                                            },
+                                        )
+                                    }
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.topic_start_fresh)) },
-                                        leadingIcon = { Icon(HxIcons.RotateCcw, contentDescription = null) },
+                                        text = { Text(stringResource(R.string.search_messages)) },
+                                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                                         onClick = {
                                             showOverflow = false
-                                            topicFreshTarget = topic
+                                            viewModel.toggleSearch()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        // Named as the sheet it opens is titled.
+                                        text = { Text(stringResource(R.string.context)) },
+                                        leadingIcon = { Icon(Icons.Default.DataUsage, contentDescription = null) },
+                                        onClick = {
+                                            showOverflow = false
+                                            showContext = true
+                                        },
+                                    )
+                                    // Checkpoints, file restore and undo. The sheet has been here
+                                    // since July with nothing that opened it, and /rollback is left
+                                    // out of the / list because this is where it lives.
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.changes)) },
+                                        leadingIcon = { Icon(HxIcons.Undo, contentDescription = null) },
+                                        enabled = uiState.activeSessionId != null,
+                                        onClick = {
+                                            showOverflow = false
+                                            showChanges = true
                                         },
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.search_messages)) },
-                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                    onClick = {
-                                        showOverflow = false
-                                        viewModel.toggleSearch()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    // Named as the sheet it opens is titled.
-                                    text = { Text(stringResource(R.string.context)) },
-                                    leadingIcon = { Icon(Icons.Default.DataUsage, contentDescription = null) },
-                                    onClick = {
-                                        showOverflow = false
-                                        showContext = true
-                                    },
-                                )
-                                // Checkpoints, file restore and undo. The sheet has been here
-                                // since July with nothing that opened it, and /rollback is left
-                                // out of the / list because this is where it lives.
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.changes)) },
-                                    leadingIcon = { Icon(HxIcons.Undo, contentDescription = null) },
-                                    enabled = uiState.activeSessionId != null,
-                                    onClick = {
-                                        showOverflow = false
-                                        showChanges = true
-                                    },
-                                )
                             }
                         }
                     }

@@ -344,6 +344,7 @@ private fun HermesNavHost(
                 onNavigateToGroups = { navController.navigate("groups") },
                 onNavigateToKanban = { navController.navigate("kanban") },
                 onNavigateToMedia = { navController.navigate("media") },
+                onNavigateToAvatarStudio = { navController.navigate("avatar-studio") },
                 sharedText = shared,
                 onSharedTextTaken = onSharedTextTaken,
                 resumeSessionId = resumeId,
@@ -355,6 +356,12 @@ private fun HermesNavHost(
 
         composable("media") {
             com.hermes.android.ui.screen.MediaScreen(
+                onNavigateBack = dropUnlessResumed { navController.popBackStack() },
+            )
+        }
+
+        composable("avatar-studio") {
+            com.hermes.android.ui.avatar.AvatarStudioScreen(
                 onNavigateBack = dropUnlessResumed { navController.popBackStack() },
             )
         }
@@ -392,6 +399,7 @@ private fun HermesNavHost(
                 onNavigateToOps = { navController.navigate("ops") },
                 onNavigateToForeignSessions = { navController.navigate("foreign-sessions") },
                 onNavigateToNousPortal = { navController.navigate("nous-portal") },
+                onNavigateToAvatarStudio = { navController.navigate("avatar-studio") },
                 themeModeState = themeModeState,
                 appLanguageState = appLanguageState,
             )
