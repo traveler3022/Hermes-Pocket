@@ -77,13 +77,14 @@ import com.hermes.android.domain.avatar.AgentMood
 import com.hermes.android.domain.avatar.AvatarPreset
 import com.hermes.android.domain.avatar.AvatarSize
 import com.hermes.android.domain.avatar.AvatarSource
+import com.hermes.android.domain.avatar.MilestoneRule
 import com.hermes.android.domain.avatar.PetSpriteLayout
 import com.hermes.android.domain.avatar.PetSpriteSheet
 import com.hermes.android.domain.avatar.ProfileAvatarState
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-private const val HAPPY_AFTERGLOW_MS = 3_000L
+private const val HAPPY_AFTERGLOW_MS = 5_000L
 private const val ERROR_AFTERGLOW_MS = 4_000L
 
 /** How far the name pill rides up over the chin of the face disc. */
@@ -184,10 +185,25 @@ fun AvatarPreset.nameRes(): Int = when (this) {
     AvatarPreset.BLUDRAGON -> R.string.avatar_preset_bludragon_name
 }
 
+private class TurnEffortTracker {
+    var startedAtMs: Long = 0L
+    var hadMaking: Boolean = false
+    var hadSubagent: Boolean = false
+    var peakToolCalls: Int = 0
+
+    fun reset() {
+        startedAtMs = 0L
+        hadMaking = false
+        hadSubagent = false
+        peakToolCalls = 0
+    }
+}
+
 /**
  * Derives the avatar's live mood from chat state without adding server traffic:
- * waiting on approval/input -> WAITING, active turn -> WORKING, short smile/wince after
- * a turn completes -> HAPPY/ERROR, otherwise IDLE.
+ * waiting on approval/input -> WAITING, active turn -> WORKING/MAKING,
+ * milestone celebration (HAPPY) only after a hard turn (long duration, multi-tool,
+ * subagent, or substantial making work), otherwise straight back to IDLE.
  */
 @Composable
 fun rememberAgentMood(
@@ -197,14 +213,49 @@ fun rememberAgentMood(
     isWaking: Boolean = false,
     isConnecting: Boolean = false,
     hasError: Boolean,
+    turnToolCalls: Int = 0,
+    hasRunningSubagent: Boolean = false,
 ): AgentMood {
     var afterglow by remember { mutableStateOf<AgentMood?>(null) }
     var previousWorking by remember { mutableStateOf(isWorking) }
+    val tracker = remember { TurnEffortTracker() }
+
+    if (isWorking) {
+        if (tracker.startedAtMs == 0L) tracker.startedAtMs = System.currentTimeMillis()
+        if (isMaking) tracker.hadMaking = true
+        if (hasRunningSubagent) tracker.hadSubagent = true
+        if (turnToolCalls > tracker.peakToolCalls) tracker.peakToolCalls = turnToolCalls
+    }
+
     LaunchedEffect(isWorking, hasError) {
-        if (previousWorking && !isWorking) {
-            afterglow = if (hasError) AgentMood.ERROR else AgentMood.HAPPY
-            delay(if (hasError) ERROR_AFTERGLOW_MS else HAPPY_AFTERGLOW_MS)
+        if (isWorking) {
             afterglow = null
+        } else if (previousWorking) {
+            val elapsedMs = if (tracker.startedAtMs > 0L) {
+                (System.currentTimeMillis() - tracker.startedAtMs).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            val earnedStar = !hasError && MilestoneRule.qualifies(
+                durationMs = elapsedMs,
+                toolCalls = tracker.peakToolCalls,
+                hadMaking = tracker.hadMaking,
+                hadSubagent = tracker.hadSubagent,
+            )
+            tracker.reset()
+            when {
+                hasError -> {
+                    afterglow = AgentMood.ERROR
+                    delay(ERROR_AFTERGLOW_MS)
+                    afterglow = null
+                }
+                earnedStar -> {
+                    afterglow = AgentMood.HAPPY
+                    delay(HAPPY_AFTERGLOW_MS)
+                    afterglow = null
+                }
+                else -> afterglow = null
+            }
         }
         previousWorking = isWorking
     }
