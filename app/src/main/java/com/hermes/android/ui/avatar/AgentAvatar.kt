@@ -187,23 +187,17 @@ fun AvatarPreset.nameRes(): Int = when (this) {
 
 private class TurnEffortTracker {
     var startedAtMs: Long = 0L
-    var hadMaking: Boolean = false
-    var hadSubagent: Boolean = false
-    var peakToolCalls: Int = 0
 
     fun reset() {
         startedAtMs = 0L
-        hadMaking = false
-        hadSubagent = false
-        peakToolCalls = 0
     }
 }
 
 /**
  * Derives the avatar's live mood from chat state without adding server traffic:
  * waiting on approval/input -> WAITING, active turn -> WORKING/MAKING,
- * milestone celebration (HAPPY) only after a hard turn (long duration, multi-tool,
- * subagent, or substantial making work), otherwise straight back to IDLE.
+ * milestone celebration (HAPPY) only after a hard turn (>= 4 minutes),
+ * otherwise straight back to IDLE.
  */
 @Composable
 fun rememberAgentMood(
@@ -213,18 +207,13 @@ fun rememberAgentMood(
     isWaking: Boolean = false,
     isConnecting: Boolean = false,
     hasError: Boolean,
-    turnToolCalls: Int = 0,
-    hasRunningSubagent: Boolean = false,
 ): AgentMood {
     var afterglow by remember { mutableStateOf<AgentMood?>(null) }
     var previousWorking by remember { mutableStateOf(isWorking) }
     val tracker = remember { TurnEffortTracker() }
 
-    if (isWorking) {
-        if (tracker.startedAtMs == 0L) tracker.startedAtMs = System.currentTimeMillis()
-        if (isMaking) tracker.hadMaking = true
-        if (hasRunningSubagent) tracker.hadSubagent = true
-        if (turnToolCalls > tracker.peakToolCalls) tracker.peakToolCalls = turnToolCalls
+    if (isWorking && tracker.startedAtMs == 0L) {
+        tracker.startedAtMs = System.currentTimeMillis()
     }
 
     LaunchedEffect(isWorking, hasError) {
@@ -236,12 +225,7 @@ fun rememberAgentMood(
             } else {
                 0L
             }
-            val earnedStar = !hasError && MilestoneRule.qualifies(
-                durationMs = elapsedMs,
-                toolCalls = tracker.peakToolCalls,
-                hadMaking = tracker.hadMaking,
-                hadSubagent = tracker.hadSubagent,
-            )
+            val earnedStar = !hasError && MilestoneRule.qualifies(durationMs = elapsedMs)
             tracker.reset()
             when {
                 hasError -> {

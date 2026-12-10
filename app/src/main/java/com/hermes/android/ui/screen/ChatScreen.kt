@@ -901,13 +901,6 @@ fun ChatScreen(
                     val isConnectingNow = uiState.connectionState == ChatConnectionState.Connecting ||
                         uiState.connectionState == ChatConnectionState.Reconnecting
                     val isWakingNow = isConnectingNow && uiState.connectingSince > 0L && uiState.messages.isEmpty()
-                    val lastUserIdx = uiState.messages.indexOfLast { it is ChatMessage.User }
-                    val turnToolCalls = if (lastUserIdx >= 0) {
-                        uiState.messages.subList(lastUserIdx + 1, uiState.messages.size)
-                            .count { it is ChatMessage.ToolCall }
-                    } else {
-                        0
-                    }
                     val agentMood = com.hermes.android.ui.avatar.rememberAgentMood(
                         isWorking = uiState.isSending || agentActivity != null,
                         isMaking = uiState.isSending && isMakingToolRunning,
@@ -915,8 +908,6 @@ fun ChatScreen(
                         isWaking = isWakingNow,
                         isConnecting = isConnectingNow,
                         hasError = uiState.errorEvent != null || uiState.connectionState == ChatConnectionState.Failed,
-                        turnToolCalls = turnToolCalls,
-                        hasRunningSubagent = hasRunningSubagent,
                     )
                     Box(
                         modifier = Modifier

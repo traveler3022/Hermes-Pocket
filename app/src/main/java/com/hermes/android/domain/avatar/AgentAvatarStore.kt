@@ -163,23 +163,10 @@ data class AvatarExportResult(
  * celebration clip; ordinary turns settle straight back into [AgentMood.IDLE].
  */
 object MilestoneRule {
-    const val LONG_TURN_MS = 35_000L
-    const val MAKING_TURN_MS = 15_000L
-    const val HEAVY_TOOL_CALLS = 4
-    const val MAKING_TOOL_CALLS = 2
+    /** Minimum active turn duration (4 minutes) required to earn the milestone star. */
+    const val MIN_HARD_TURN_MS = 4 * 60 * 1000L
 
-    fun qualifies(
-        durationMs: Long,
-        toolCalls: Int,
-        hadMaking: Boolean,
-        hadSubagent: Boolean,
-    ): Boolean = when {
-        hadSubagent -> true
-        durationMs >= LONG_TURN_MS -> true
-        toolCalls >= HEAVY_TOOL_CALLS -> true
-        hadMaking && (durationMs >= MAKING_TURN_MS || toolCalls >= MAKING_TOOL_CALLS) -> true
-        else -> false
-    }
+    fun qualifies(durationMs: Long): Boolean = durationMs >= MIN_HARD_TURN_MS
 }
 
 /**

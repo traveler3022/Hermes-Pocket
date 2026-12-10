@@ -124,17 +124,11 @@ class OwnClipRulesTest {
     }
 
     @Test
-    fun milestoneCelebrationTriggersOnlyForHardTurns() {
-        // Normal quick reply or lightweight single-tool answer goes straight to idle.
-        assertEquals(false, MilestoneRule.qualifies(durationMs = 4_000L, toolCalls = 0, hadMaking = false, hadSubagent = false))
-        assertEquals(false, MilestoneRule.qualifies(durationMs = 12_000L, toolCalls = 2, hadMaking = false, hadSubagent = false))
-        assertEquals(false, MilestoneRule.qualifies(durationMs = 8_000L, toolCalls = 1, hadMaking = true, hadSubagent = false))
-
-        // Hard turns earn the milestone star: long work, heavy tool chain, subagent, or substantial making work.
-        assertEquals(true, MilestoneRule.qualifies(durationMs = 35_000L, toolCalls = 0, hadMaking = false, hadSubagent = false))
-        assertEquals(true, MilestoneRule.qualifies(durationMs = 10_000L, toolCalls = 4, hadMaking = false, hadSubagent = false))
-        assertEquals(true, MilestoneRule.qualifies(durationMs = 15_000L, toolCalls = 1, hadMaking = true, hadSubagent = false))
-        assertEquals(true, MilestoneRule.qualifies(durationMs = 6_000L, toolCalls = 2, hadMaking = true, hadSubagent = false))
-        assertEquals(true, MilestoneRule.qualifies(durationMs = 5_000L, toolCalls = 0, hadMaking = false, hadSubagent = true))
+    fun milestoneCelebrationTriggersOnlyAfterFourMinutes() {
+        assertEquals(false, MilestoneRule.qualifies(durationMs = 0L))
+        assertEquals(false, MilestoneRule.qualifies(durationMs = 60_000L))
+        assertEquals(false, MilestoneRule.qualifies(durationMs = 239_999L))
+        assertEquals(true, MilestoneRule.qualifies(durationMs = 240_000L))
+        assertEquals(true, MilestoneRule.qualifies(durationMs = 600_000L))
     }
 }
