@@ -370,7 +370,10 @@ fun AvatarStudioScreen(
                                 items(AvatarPreset.entries, key = { it.id }) { preset ->
                                     PresetCard(
                                         title = stringResource(preset.nameRes()),
-                                        subtitle = stringResource(R.string.avatar_preset_five_moods_tag),
+                                        subtitle = stringResource(
+                                            if (preset.animated) R.string.avatar_preset_animated_tag
+                                            else R.string.avatar_preset_five_moods_tag
+                                        ),
                                         drawableRes = preset.drawableFor(AgentMood.IDLE),
                                         selected = activePet == null &&
                                             avatarState.preset == preset &&
@@ -398,30 +401,6 @@ fun AvatarStudioScreen(
                                     fontWeight = FontWeight.Medium,
                                 )
                             }
-                        }
-                    }
-
-                    item(key = "tab-auto-gen") {
-                        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                            HorizontalDivider()
-                            Spacer(Modifier.height(14.dp))
-                            HermesAutoGeneratorSection(
-                                genStatus = genStatus,
-                                gen = genState,
-                                previewMood = previewMood,
-                                busy = busy,
-                                onPromptChange = viewModel::setGenPrompt,
-                                onPetNameChange = viewModel::setGenPetName,
-                                onPickReferencePhoto = { launchImagePicker(referencePhotoPicker) },
-                                onClearReferencePhoto = { viewModel.setReferenceImage(null) },
-                                onProviderSelect = viewModel::setGenProvider,
-                                onGenerateDrafts = viewModel::startGenerateDrafts,
-                                onSelectDraft = viewModel::selectDraft,
-                                onHatch = viewModel::startHatch,
-                                onAdoptHatched = viewModel::adoptHatched,
-                                onDiscardHatched = viewModel::discardHatched,
-                                onCancelGen = viewModel::cancelGeneration,
-                            )
                         }
                     }
 
@@ -479,6 +458,29 @@ fun AvatarStudioScreen(
                             onLoadThumb = viewModel::loadPetThumb,
                             onSelectPet = viewModel::selectHermesPet,
                         )
+                    }
+                    item(key = "tab-hermes-pet-gen") {
+                        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                            HorizontalDivider()
+                            Spacer(Modifier.height(14.dp))
+                            HermesAutoGeneratorSection(
+                                genStatus = genStatus,
+                                gen = genState,
+                                previewMood = previewMood,
+                                busy = busy,
+                                onPromptChange = viewModel::setGenPrompt,
+                                onPetNameChange = viewModel::setGenPetName,
+                                onPickReferencePhoto = { launchImagePicker(referencePhotoPicker) },
+                                onClearReferencePhoto = { viewModel.setReferenceImage(null) },
+                                onProviderSelect = viewModel::setGenProvider,
+                                onGenerateDrafts = viewModel::startGenerateDrafts,
+                                onSelectDraft = viewModel::selectDraft,
+                                onHatch = viewModel::startHatch,
+                                onAdoptHatched = viewModel::adoptHatched,
+                                onDiscardHatched = viewModel::discardHatched,
+                                onCancelGen = viewModel::cancelGeneration,
+                            )
+                        }
                     }
                 }
 

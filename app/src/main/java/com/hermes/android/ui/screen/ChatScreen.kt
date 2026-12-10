@@ -967,19 +967,21 @@ fun ChatScreen(
                                     contentDescription = stringResource(R.string.avatar_studio_title),
                                     onClick = onNavigateToAvatarStudio,
                                 )
-                                com.hermes.android.ui.avatar.AvatarNamePill(
-                                    name = activeProfileTitle ?: stringResource(R.string.app_name),
-                                    statusLine = pillStatus,
-                                    statusColor = pillStatusColor,
-                                    overlapDisc = true,
-                                    onClick = {
-                                        if (uiState.connectionState != ChatConnectionState.Connected) {
-                                            onNavigateToRuntime()
-                                        } else {
-                                            showProfiles = true
-                                        }
-                                    },
-                                )
+                                if (!pillStatus.isNullOrBlank()) {
+                                    com.hermes.android.ui.avatar.AvatarNamePill(
+                                        name = null,
+                                        statusLine = pillStatus,
+                                        statusColor = pillStatusColor,
+                                        overlapDisc = true,
+                                        onClick = {
+                                            if (uiState.connectionState != ChatConnectionState.Connected) {
+                                                onNavigateToRuntime()
+                                            } else {
+                                                showProfiles = true
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         } else {
                             Box(

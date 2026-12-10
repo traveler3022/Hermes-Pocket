@@ -129,6 +129,26 @@ fun AvatarSize.labelRes(): Int = when (this) {
 
 @DrawableRes
 fun AvatarPreset.drawableFor(mood: AgentMood): Int = when (this) {
+    AvatarPreset.FOXY -> when (mood) {
+        AgentMood.IDLE, AgentMood.CONNECTING, AgentMood.ERROR -> R.drawable.avatar_foxy_idle
+        AgentMood.WAKING -> R.drawable.avatar_foxy_waking
+        AgentMood.WORKING, AgentMood.WAITING -> R.drawable.avatar_foxy_working
+        AgentMood.MAKING -> R.drawable.avatar_foxy_making
+        AgentMood.HAPPY -> R.drawable.avatar_foxy_milestone
+    }
+    AvatarPreset.ROBO -> when (mood) {
+        AgentMood.IDLE, AgentMood.CONNECTING, AgentMood.ERROR -> R.drawable.avatar_robo_idle
+        AgentMood.WAKING -> R.drawable.avatar_robo_waking
+        AgentMood.WORKING, AgentMood.WAITING -> R.drawable.avatar_robo_working
+        AgentMood.MAKING -> R.drawable.avatar_robo_making
+        AgentMood.HAPPY -> R.drawable.avatar_robo_milestone
+    }
+    AvatarPreset.SKY -> when (mood) {
+        AgentMood.IDLE, AgentMood.CONNECTING, AgentMood.ERROR -> R.drawable.avatar_sky_idle
+        AgentMood.WAKING -> R.drawable.avatar_sky_waking
+        AgentMood.WORKING, AgentMood.MAKING, AgentMood.WAITING -> R.drawable.avatar_sky_working
+        AgentMood.HAPPY -> R.drawable.avatar_sky_milestone
+    }
     AvatarPreset.MOSS_COURIER -> when (mood) {
         AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.drawable.avatar_preset_moss_courier_idle
         AgentMood.WORKING, AgentMood.MAKING -> R.drawable.avatar_preset_moss_courier_working
@@ -159,8 +179,42 @@ fun AvatarPreset.drawableFor(mood: AgentMood): Int = when (this) {
     }
 }
 
+@RawRes
+fun AvatarPreset.motionFor(mood: AgentMood): Int? = when (this) {
+    AvatarPreset.FOXY -> when (mood) {
+        AgentMood.IDLE, AgentMood.CONNECTING -> R.raw.avatar_foxy_idle
+        AgentMood.WAKING -> R.raw.avatar_foxy_waking
+        AgentMood.WORKING, AgentMood.WAITING -> R.raw.avatar_foxy_working
+        AgentMood.MAKING -> R.raw.avatar_foxy_making
+        AgentMood.HAPPY -> R.raw.avatar_foxy_milestone
+        AgentMood.ERROR -> null
+    }
+    AvatarPreset.ROBO -> when (mood) {
+        AgentMood.IDLE, AgentMood.CONNECTING -> R.raw.avatar_robo_idle
+        AgentMood.WAKING -> R.raw.avatar_robo_waking
+        AgentMood.WORKING, AgentMood.WAITING -> R.raw.avatar_robo_working
+        AgentMood.MAKING -> R.raw.avatar_robo_making
+        AgentMood.HAPPY -> R.raw.avatar_robo_milestone
+        AgentMood.ERROR -> null
+    }
+    AvatarPreset.SKY -> when (mood) {
+        AgentMood.IDLE, AgentMood.CONNECTING -> R.raw.avatar_sky_idle
+        AgentMood.WAKING -> R.raw.avatar_sky_waking
+        AgentMood.WORKING, AgentMood.MAKING, AgentMood.WAITING -> R.raw.avatar_sky_working
+        AgentMood.HAPPY -> R.raw.avatar_sky_milestone
+        AgentMood.ERROR -> null
+    }
+    AvatarPreset.MOSS_COURIER,
+    AvatarPreset.TIDE_TINKER,
+    AvatarPreset.DUSK_MOTH,
+    AvatarPreset.COPPER_ACORN -> null
+}
+
 @StringRes
 fun AvatarPreset.nameRes(): Int = when (this) {
+    AvatarPreset.FOXY -> R.string.avatar_preset_foxy_name
+    AvatarPreset.ROBO -> R.string.avatar_preset_robo_name
+    AvatarPreset.SKY -> R.string.avatar_preset_sky_name
     AvatarPreset.MOSS_COURIER -> R.string.avatar_preset_moss_name
     AvatarPreset.TIDE_TINKER -> R.string.avatar_preset_tide_name
     AvatarPreset.DUSK_MOTH -> R.string.avatar_preset_dusk_name
@@ -388,10 +442,15 @@ fun AgentAvatar(
             customBitmap == null &&
             state.preset == null &&
             (state.preferBuiltIn || serverBitmap == null)
-        val builtInMotionRes = if (isBuiltInDefault && own == null && activeMoodClip == null) {
-            mood.defaultMotion()
+        val presetMotionRes = if (petSprite == null && customBitmap == null && own == null && activeMoodClip == null) {
+            state.preset?.motionFor(mood)
         } else {
             null
+        }
+        val builtInMotionRes = when {
+            presetMotionRes != null -> presetMotionRes
+            isBuiltInDefault && own == null && activeMoodClip == null -> mood.defaultMotion()
+            else -> null
         }
         when {
             activeMoodClip != null -> {
@@ -517,18 +576,19 @@ fun PetSpriteCanvas(
 }
 
 /**
- * Compact name tag hanging off the chin of the avatar disc, with an optional second
- * line for connection or working status.
+ * Compact status/name pill hanging off the chin of the avatar disc.
+ * When [name] is null, renders only the concise status line so the chat header stays minimal.
  */
 @Composable
 fun AvatarNamePill(
-    name: String,
+    name: String? = null,
     statusLine: String? = null,
     statusColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     overlapDisc: Boolean = false,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    if (name.isNullOrBlank() && statusLine.isNullOrBlank()) return
     val shape = RoundedCornerShape(14.dp)
     val pillModifier = modifier
         .then(if (overlapDisc) Modifier.offset(y = -AVATAR_PILL_OVERLAP) else Modifier)
@@ -550,18 +610,20 @@ fun AvatarNamePill(
             modifier = (if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(horizontal = 12.dp, vertical = 4.dp),
         ) {
-            Text(
-                text = name,
-                fontSize = 14.sp,
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.Normal,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
-            )
+            if (!name.isNullOrBlank()) {
+                Text(
+                    text = name,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                )
+            }
             if (!statusLine.isNullOrBlank()) {
-                Spacer(Modifier.height(2.dp))
+                if (!name.isNullOrBlank()) Spacer(Modifier.height(2.dp))
                 Text(
                     text = statusLine,
                     fontSize = 11.5.sp,

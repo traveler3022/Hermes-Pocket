@@ -49,8 +49,11 @@ enum class AvatarSize(val id: String, val discDp: Int?) {
     }
 }
 
-/** Bundled five-mood illustration presets shipped with the app. */
-enum class AvatarPreset(val id: String) {
+/** Bundled character presets shipped with the app (both animated video packs and 5-mood illustrations). */
+enum class AvatarPreset(val id: String, val animated: Boolean = false) {
+    FOXY("foxy", animated = true),
+    ROBO("robo", animated = true),
+    SKY("sky", animated = true),
     MOSS_COURIER("moss-courier"),
     TIDE_TINKER("tide-tinker"),
     DUSK_MOTH("dusk-moth"),

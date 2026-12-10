@@ -1613,4 +1613,7 @@
     <string name="avatar_hermes_pet_turn_off">关闭</string>
     <string name="avatar_custom_per_mood_title">按状态设置循环片段</string>
     <string name="avatar_custom_shared_with">与「%1$s」共用</string>
+    <string name="avatar_preset_foxy_name">Foxy</string>
+    <string name="avatar_preset_robo_name">Robo</string>
+    <string name="avatar_preset_sky_name">Sky</string>
 </resources>

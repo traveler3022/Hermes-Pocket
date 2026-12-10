@@ -386,6 +386,9 @@ class AvatarRepository @Inject constructor(
 
     private suspend fun syncPresetToServer(preset: AvatarPreset, profileName: String) {
         val resId = when (preset) {
+            AvatarPreset.FOXY -> R.drawable.avatar_foxy_idle
+            AvatarPreset.ROBO -> R.drawable.avatar_robo_idle
+            AvatarPreset.SKY -> R.drawable.avatar_sky_idle
             AvatarPreset.MOSS_COURIER -> R.drawable.avatar_preset_moss_courier_idle
             AvatarPreset.TIDE_TINKER -> R.drawable.avatar_preset_tide_tinker_idle
             AvatarPreset.DUSK_MOTH -> R.drawable.avatar_preset_dusk_moth_idle

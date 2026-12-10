@@ -1644,4 +1644,7 @@
     <string name="avatar_hermes_pet_turn_off">خاموش کردن</string>
     <string name="avatar_custom_per_mood_title">کلیپ جدا برای هر حالت</string>
     <string name="avatar_custom_shared_with">مشترک با %1$s</string>
+    <string name="avatar_preset_foxy_name">فاکسی</string>
+    <string name="avatar_preset_robo_name">روبو</string>
+    <string name="avatar_preset_sky_name">اسکای</string>
 </resources>

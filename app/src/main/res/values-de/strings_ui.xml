@@ -1611,4 +1611,7 @@
     <string name="avatar_hermes_pet_turn_off">Ausschalten</string>
     <string name="avatar_custom_per_mood_title">Loop-Clips pro Stimmung</string>
     <string name="avatar_custom_shared_with">Geteilt mit %1$s</string>
+    <string name="avatar_preset_foxy_name">Foxy</string>
+    <string name="avatar_preset_robo_name">Robo</string>
+    <string name="avatar_preset_sky_name">Sky</string>
 </resources>
