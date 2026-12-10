@@ -190,10 +190,15 @@ internal class CanonicalGatewayProtocol(
             GatewayMethods.SESSION_USAGE -> executeUsage(params, profile, rawSend)
             GatewayMethods.SESSION_UNDO -> executeUndo(params, profile, rawSend)
             GatewayMethods.APPROVAL_RESPOND -> executeApprovalRespond(params, profile, rawSend)
+            GatewayMethods.CONFIG_GET -> executeConfigGet(params, rawSend)
             GatewayMethods.CONFIG_SET -> executeConfigSet(params, profile, currentSessionId, rawSend)
             GatewayMethods.SLASH_EXEC -> executeSlashExec(params, profile, rawSend)
             GatewayMethods.AGENTS_LIST -> JsonObject(mapOf("processes" to JsonArray(emptyList())))
-            GatewayMethods.SHELL_EXEC -> executeShellExec(params, currentSessionId, rawSend)
+            GatewayMethods.SHELL_EXEC -> executeSessionBound(GatewayMethods.SHELL_EXEC, params, currentSessionId, rawSend)
+            GatewayMethods.RELOAD_ENV -> executeSessionBound(GatewayMethods.RELOAD_ENV, params, currentSessionId, rawSend)
+            GatewayMethods.SKILLS_RELOAD -> executeSessionBound(GatewayMethods.SKILLS_RELOAD, params, currentSessionId, rawSend)
+            GatewayMethods.PROCESS_STOP -> executeSessionBound(GatewayMethods.PROCESS_STOP, params, currentSessionId, rawSend)
+            GatewayMethods.GROUPS_RETRY -> executeGroupsRetry(params, rawSend)
             else -> {
                 val res = rawSend(method, params, true)
                 observeResult(method, params, res)
@@ -318,6 +323,7 @@ internal class CanonicalGatewayProtocol(
     private suspend fun executeCreate(
         params: Map<String, JsonElement>,
         rawSend: suspend (String, Map<String, JsonElement>, Boolean) -> JsonElement,
+        track: Boolean = true,
     ): JsonElement {
         val wire = buildMap<String, JsonElement> {
             for ((k, v) in params) {
@@ -346,7 +352,7 @@ internal class CanonicalGatewayProtocol(
                 put("request_id", JsonPrimitive(idemp ?: uuidProvider()))
             }
         }
-        val res = rawSend(GatewayMethods.SESSION_CREATE, wire, true)
+        val res = rawSend(GatewayMethods.SESSION_CREATE, wire, track)
         return observeResult(GatewayMethods.SESSION_CREATE, wire, res)
     }
 
@@ -687,7 +693,32 @@ internal class CanonicalGatewayProtocol(
         return res
     }
 
-    // ── config.set & slash.exec (model / reasoning mutations) ──────────────
+    // ── config.get / config.set / slash.exec ───────────────────────────────
+
+    private suspend fun executeConfigGet(
+        params: Map<String, JsonElement>,
+        rawSend: suspend (String, Map<String, JsonElement>, Boolean) -> JsonElement,
+    ): JsonElement {
+        if (params["key"].asText() == "personality") {
+            // gateway/session_config.py omits `personality` from getters; read it from `full` (`display.personality`).
+            val fullParams = buildMap {
+                params["profile"]?.let { put("profile", it) }
+                params["session_id"]?.let { put("session_id", it) }
+                put("key", JsonPrimitive("full"))
+            }
+            val res = rawSend(GatewayMethods.CONFIG_GET, fullParams, false)
+            val display = ((res as? JsonObject)?.get("config") as? JsonObject)?.get("display") as? JsonObject
+            val value = display?.get("personality").asText()?.trim()?.takeIf { it.isNotEmpty() } ?: "none"
+            return JsonObject(
+                mapOf(
+                    "key" to JsonPrimitive("personality"),
+                    "value" to JsonPrimitive(value),
+                ),
+            )
+        }
+        val res = rawSend(GatewayMethods.CONFIG_GET, params, false)
+        return observeResult(GatewayMethods.CONFIG_GET, params, res)
+    }
 
     private suspend fun executeConfigSet(
         params: Map<String, JsonElement>,
@@ -734,16 +765,14 @@ internal class CanonicalGatewayProtocol(
                     )
                 }
             } else {
-                // Canonical `config.set reasoning` requires a session_id; a sessionless write
-                // (global persist) rides on a live session with `scope: "global"`.
-                val targetSid = resolveLiveSessionId(profile, currentSessionId, rawSend)
-                if (!targetSid.isNullOrBlank()) {
+                // Canonical `config.set reasoning` requires a session_id; borrow or create a live session with `scope: "global"`.
+                return withLiveSession(profile, currentSessionId, rawSend) { targetSid ->
                     val wire = params + mapOf(
                         "session_id" to JsonPrimitive(targetSid),
                         "scope" to JsonPrimitive("global"),
                     )
                     val res = rawSend(GatewayMethods.CONFIG_SET, wire, false)
-                    return observeResult(GatewayMethods.CONFIG_SET, wire, res)
+                    observeResult(GatewayMethods.CONFIG_SET, wire, res)
                 }
             }
         }
@@ -760,8 +789,10 @@ internal class CanonicalGatewayProtocol(
         val raw = params["command"].asText().orEmpty().trim().removePrefix("/").trim()
         if (sid != null && raw.isNotEmpty()) {
             val parts = raw.split(Regex("\\s+"), limit = 2)
-            if (parts[0].equals("model", ignoreCase = true) && parts.size == 2) {
-                val pick = parseModelMutationPayload(parts[1])
+            val verb = parts[0].lowercase()
+            val arg = parts.getOrNull(1)?.trim().orEmpty()
+            if (verb == "model" && arg.isNotEmpty()) {
+                val pick = parseModelMutationPayload(arg)
                 if (pick != null) {
                     val confirmed = (params["confirm_expensive_model"] as? JsonPrimitive)?.booleanOrNull == true
                     return executeModelMutation(
@@ -774,6 +805,41 @@ internal class CanonicalGatewayProtocol(
                         rawSend = rawSend,
                     )
                 }
+            } else if (verb == "branch") {
+                val branchParams = buildMap<String, JsonElement> {
+                    put("session_id", JsonPrimitive(sid))
+                    if (arg.isNotEmpty()) put("title", JsonPrimitive(arg))
+                    if (!profile.isNullOrBlank()) put("profile", JsonPrimitive(profile))
+                }
+                val res = executeBranch(branchParams, profile, rawSend)
+                val obj = res as? JsonObject ?: return res
+                val child = obj["branched_session_id"].sessionIdOrNull() ?: obj["session_id"].sessionIdOrNull().orEmpty()
+                return JsonObject(
+                    obj + mapOf(
+                        "type" to JsonPrimitive("exec"),
+                        "output" to JsonPrimitive(if (child.isNotEmpty()) "branch: $child" else "branch: ok"),
+                    ),
+                )
+            } else if (verb == "compress") {
+                val compressParams = buildMap<String, JsonElement> {
+                    put("session_id", JsonPrimitive(sid))
+                    if (arg.isNotEmpty()) put("focus", JsonPrimitive(arg))
+                    if (!profile.isNullOrBlank()) put("profile", JsonPrimitive(profile))
+                }
+                val res = executeCompress(compressParams, profile, rawSend)
+                val obj = res as? JsonObject ?: return res
+                val out = if (obj["status"].asText() == "preview") {
+                    (obj["lines"] as? JsonArray)?.mapNotNull { it.asText() }?.joinToString("\n").orEmpty()
+                } else {
+                    val target = (obj["target_session_id"] ?: obj["session_id"]).sessionIdOrNull() ?: sid
+                    "compress: $target"
+                }
+                return JsonObject(
+                    obj + mapOf(
+                        "type" to JsonPrimitive("exec"),
+                        "output" to JsonPrimitive(out.ifBlank { "compress: ok" }),
+                    ),
+                )
             }
         }
         val res = rawSend(GatewayMethods.SLASH_EXEC, params, true)
@@ -883,31 +949,69 @@ internal class CanonicalGatewayProtocol(
         }
     }
 
-    // ── shell.exec ─────────────────────────────────────────────────────────
+    // ── session-bound utility RPCs & groups.retry ─────────────────────────
 
-    private suspend fun executeShellExec(
+    private suspend fun executeSessionBound(
+        method: String,
         params: Map<String, JsonElement>,
         currentSessionId: String?,
         rawSend: suspend (String, Map<String, JsonElement>, Boolean) -> JsonElement,
     ): JsonElement {
-        if ("session_id" in params) {
-            return rawSend(GatewayMethods.SHELL_EXEC, params, false)
+        if (!params["session_id"].sessionIdOrNull().isNullOrBlank()) {
+            return rawSend(method, params, false)
         }
-        val targetSid = resolveLiveSessionId(params["profile"].asText(), currentSessionId, rawSend)
-        if (targetSid.isNullOrBlank()) {
-            return rawSend(GatewayMethods.SHELL_EXEC, params, false)
+        return withLiveSession(params["profile"].asText(), currentSessionId, rawSend) { targetSid ->
+            rawSend(method, params + ("session_id" to JsonPrimitive(targetSid)), false)
         }
-        return rawSend(GatewayMethods.SHELL_EXEC, params + ("session_id" to JsonPrimitive(targetSid)), false)
     }
 
-    private suspend fun resolveLiveSessionId(
+    private suspend fun executeGroupsRetry(
+        params: Map<String, JsonElement>,
+        rawSend: suspend (String, Map<String, JsonElement>, Boolean) -> JsonElement,
+    ): JsonElement {
+        if ("member_id" in params && "execution_generation" in params) {
+            return rawSend(GatewayMethods.GROUPS_RETRY, params, false)
+        }
+        val roomId = params["room_id"].asText()?.takeIf { it.isNotBlank() }
+            ?: return rawSend(GatewayMethods.GROUPS_RETRY, params, false)
+        val taskId = params["task_id"].asText()?.takeIf { it.isNotBlank() }
+            ?: return rawSend(GatewayMethods.GROUPS_RETRY, params, false)
+        val state = runCatching {
+            rawSend(GatewayMethods.GROUPS_STATE, mapOf("room_id" to JsonPrimitive(roomId)), false) as? JsonObject
+        }.getOrNull()
+        val actions = ((state?.get("driver_status") as? JsonObject)?.get("pending_actions") as? JsonArray)
+            .orEmpty()
+            .mapNotNull { it as? JsonObject }
+        val match = actions.firstOrNull { it["kind"].asText() == "retry" && it["task_id"].asText() == taskId }
+            ?: actions.firstOrNull { it["task_id"].asText() == taskId }
+        val memberId = params["member_id"].asText() ?: match?.get("member_id").asText()
+        val gen = params["execution_generation"].asLongOrNull() ?: match?.asLongOrNull("execution_generation")
+        if (memberId.isNullOrBlank() || gen == null) {
+            return rawSend(GatewayMethods.GROUPS_RETRY, params, false)
+        }
+        val wire = buildMap<String, JsonElement> {
+            put("room_id", JsonPrimitive(roomId))
+            put("member_id", JsonPrimitive(memberId))
+            put("task_id", JsonPrimitive(taskId))
+            put("execution_generation", JsonPrimitive(gen))
+        }
+        return rawSend(GatewayMethods.GROUPS_RETRY, wire, false)
+    }
+
+    /**
+     * Runs [action] against a live local session on [profile]. Tries an attached or live session
+     * first; if none exists or the borrowed id was reaped / non-local (`not_found`,
+     * `profile_mismatch`, `permission_denied`), lends a hidden scratch session and detaches it.
+     */
+    private suspend fun withLiveSession(
         profile: String?,
         currentSessionId: String?,
         rawSend: suspend (String, Map<String, JsonElement>, Boolean) -> JsonElement,
-    ): String? {
+        action: suspend (sessionId: String) -> JsonElement,
+    ): JsonElement {
         val profKey = canonicalProfile(profile)
-        return currentSessionId?.takeIf { it.isNotBlank() }
-            ?: subscriptions.keys.firstOrNull { it.profile == profKey }?.sessionId
+        val candidate = subscriptions.keys.firstOrNull { it.profile == profKey }?.sessionId
+            ?: currentSessionId?.takeIf { it.isNotBlank() && profKey == DEFAULT_PROFILE }
             ?: runCatching {
                 val listParams = buildMap<String, JsonElement> {
                     put("scope", JsonPrimitive("live"))
@@ -918,6 +1022,44 @@ internal class CanonicalGatewayProtocol(
                     .firstOrNull()
                     ?.let { it["session_id"].sessionIdOrNull() ?: it["id"].sessionIdOrNull() }
             }.getOrNull()
+
+        if (!candidate.isNullOrBlank()) {
+            try {
+                return action(candidate)
+            } catch (e: GatewayException) {
+                val reason = e.errorData?.get("reason").asText() ?: e.rpcMessage
+                if (reason != "not_found" && reason != "profile_mismatch" && reason != "permission_denied") {
+                    throw e
+                }
+                subscriptions.remove(OwnerKey(profKey, candidate))
+            }
+        }
+
+        val createParams = buildMap<String, JsonElement> {
+            put("hidden", JsonPrimitive(true))
+            if (!profile.isNullOrBlank()) put("profile", JsonPrimitive(profile))
+        }
+        val created = executeCreate(createParams, rawSend, track = false) as? JsonObject
+        val scratchSid = created?.get("session_id").sessionIdOrNull()
+            ?: throw GatewayException("Canonical scratch session.create returned no session_id")
+        return try {
+            action(scratchSid)
+        } finally {
+            val owner = OwnerKey(profKey, scratchSid)
+            runCatching {
+                executeClose(
+                    buildMap {
+                        put("session_id", JsonPrimitive(scratchSid))
+                        if (!profile.isNullOrBlank()) put("profile", JsonPrimitive(profile))
+                    },
+                    profile,
+                    rawSend,
+                )
+            }
+            revisions.remove(owner)
+            generations.remove(owner)
+            subscriptions.remove(owner)
+        }
     }
 
     // ── shared mutation + fence handling ───────────────────────────────────

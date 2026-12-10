@@ -708,4 +708,140 @@ class CanonicalGatewayProtocolTest {
         assertEquals("s1", calls[1].params["session_id"]?.jsonPrimitive?.contentOrNull)
         assertEquals("global", calls[1].params["scope"]?.jsonPrimitive?.contentOrNull)
     }
+
+    @Test
+    fun `config get personality projects display personality from full config`() = runTest {
+        val proto = canonicalProtocol()
+        val calls = mutableListOf<WireCall>()
+
+        val res = proto.execute(
+            method = GatewayMethods.CONFIG_GET,
+            params = mapOf("key" to JsonPrimitive("personality"), "profile" to JsonPrimitive("coder")),
+            currentSessionId = null,
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            buildJsonObject {
+                putJsonObject("config") {
+                    putJsonObject("display") {
+                        put("personality", "pirate")
+                    }
+                }
+            }
+        } as JsonObject
+
+        assertEquals(GatewayMethods.CONFIG_GET, calls.single().method)
+        assertEquals("full", calls.single().params["key"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("coder", calls.single().params["profile"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("pirate", res["value"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `shell exec and reload env borrow scratch session when no live session exists or candidate is stale`() = runTest {
+        val proto = canonicalProtocol("req-c1", "req-c2")
+        val calls = mutableListOf<WireCall>()
+
+        val res = proto.execute(
+            method = GatewayMethods.SHELL_EXEC,
+            params = mapOf("command" to JsonPrimitive("cat ~/.hermes/memories/USER.md")),
+            currentSessionId = "dead-sid",
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            when (m) {
+                GatewayMethods.SHELL_EXEC -> {
+                    val sid = p["session_id"]?.jsonPrimitive?.contentOrNull
+                    if (sid == "dead-sid") {
+                        throw GatewayException(
+                            "RPC error 4001: not_found",
+                            code = 4001,
+                            rpcMessage = "not_found",
+                            errorData = buildJsonObject { put("reason", "not_found") },
+                        )
+                    }
+                    buildJsonObject { put("stdout", "hello"); put("stderr", ""); put("code", 0) }
+                }
+                GatewayMethods.SESSION_CREATE -> buildJsonObject {
+                    put("session_id", "scratch-1")
+                    put("stored_session_id", "scratch-1")
+                    put("subscription_id", "sub-scratch")
+                    put("revision", 0)
+                    put("execution_generation", 0)
+                    put("running", false)
+                    put("message_count", 0)
+                    put("messages", buildJsonArray {})
+                    putJsonObject("info") {}
+                }
+                GatewayMethods.SESSION_DETACH -> buildJsonObject { put("detached", true) }
+                else -> buildJsonObject {}
+            }
+        } as JsonObject
+
+        assertEquals("hello", res["stdout"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(GatewayMethods.SHELL_EXEC, calls[0].method)
+        assertEquals("dead-sid", calls[0].params["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(GatewayMethods.SESSION_CREATE, calls[1].method)
+        assertEquals(false, calls[1].track)
+        assertEquals(true, calls[1].params["hidden"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals(GatewayMethods.SHELL_EXEC, calls[2].method)
+        assertEquals("scratch-1", calls[2].params["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(GatewayMethods.SESSION_DETACH, calls[3].method)
+        assertEquals("sub-scratch", calls[3].params["subscription_id"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    @Test
+    fun `slash branch and compress translate to session mutate and groups retry resolves pending action`() = runTest {
+        val proto = canonicalProtocol("req-b1", "req-k1")
+        proto.observeEvent(
+            eventType = "session.info",
+            sid = "s1",
+            outerParams = buildJsonObject { put("execution_generation", 1) },
+            payload = buildJsonObject { put("revision", 4) },
+        )
+        val calls = mutableListOf<WireCall>()
+
+        val branchRes = proto.execute(
+            method = GatewayMethods.SLASH_EXEC,
+            params = mapOf("session_id" to JsonPrimitive("s1"), "command" to JsonPrimitive("/branch Try plan B")),
+            currentSessionId = "s1",
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            buildJsonObject {
+                put("session_id", "s1")
+                put("operation", "branch")
+                put("revision", 5)
+                put("branched_session_id", "s2")
+                put("copied_messages", 6)
+            }
+        } as JsonObject
+
+        assertEquals("exec", branchRes["type"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("branch: s2", branchRes["output"]?.jsonPrimitive?.contentOrNull)
+
+        proto.execute(
+            method = GatewayMethods.GROUPS_RETRY,
+            params = mapOf("room_id" to JsonPrimitive("room-1"), "task_id" to JsonPrimitive("task-9")),
+            currentSessionId = null,
+        ) { m, p, t ->
+            calls += WireCall(m, p, t)
+            when (m) {
+                GatewayMethods.GROUPS_STATE -> buildJsonObject {
+                    putJsonObject("driver_status") {
+                        put("pending_actions", buildJsonArray {
+                            add(buildJsonObject {
+                                put("kind", "retry")
+                                put("task_id", "task-9")
+                                put("member_id", "m-coder")
+                                put("execution_generation", 7)
+                            })
+                        })
+                    }
+                }
+                else -> buildJsonObject { put("ok", true) }
+            }
+        }
+
+        val retryCall = calls.last()
+        assertEquals(GatewayMethods.GROUPS_RETRY, retryCall.method)
+        assertEquals("m-coder", retryCall.params["member_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(7L, retryCall.params["execution_generation"]?.jsonPrimitive?.longOrNull)
+    }
 }
