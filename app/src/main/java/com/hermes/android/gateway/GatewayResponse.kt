@@ -2,6 +2,7 @@ package com.hermes.android.gateway
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Server → Client JSON-RPC response.
@@ -22,6 +23,7 @@ data class GatewayResponse(
 data class GatewayError(
     val code: Int,
     val message: String,
+    val data: JsonObject? = null,
 )
 
 /**

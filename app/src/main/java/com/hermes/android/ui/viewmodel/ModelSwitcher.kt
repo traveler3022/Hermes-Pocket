@@ -1,16 +1,20 @@
 package com.hermes.android.ui.viewmodel
 
+import com.hermes.android.domain.config.ModelSlots
+import com.hermes.android.domain.config.SlotSave
 import com.hermes.android.domain.session.ChatSessions
 import com.hermes.android.gateway.GatewayClient
 import com.hermes.android.gateway.GatewayException
 import com.hermes.android.gateway.GatewayMethods
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import timber.log.Timber
+import java.io.IOException
 import javax.inject.Inject
-import kotlinx.serialization.json.contentOrNull
 
 /** Result of a `config.set model` call. */
 sealed interface ModelSwitchOutcome {
@@ -49,6 +53,7 @@ data class ModelCatalog(
 class ModelSwitcher @Inject constructor(
     private val gatewayClient: GatewayClient,
     private val sessionRepository: ChatSessions,
+    private val modelSlots: ModelSlots,
 ) {
 
     /** [liveSessionId]: an open chat — the gateway then reports THAT session's model, else config.yaml's default. */
@@ -97,6 +102,29 @@ class ModelSwitcher @Inject constructor(
         confirmed: Boolean = false,
     ): ModelSwitchOutcome {
         val live = liveSessionId?.takeIf { it.isNotBlank() }
+        // Global default pick (no open session): Hermes v1.0.0 canonical gateway refuses
+        // `config.set model` with 4001 `use_session_mutation_model`, so write via /api/model/set
+        // (scope=main) first and fall back to legacy `config.set --global` only on older servers.
+        if (live == null && provider.isNotBlank()) {
+            try {
+                return when (val saved = modelSlots.setMain(provider, model, confirmed)) {
+                    SlotSave.Saved -> ModelSwitchOutcome.Applied(deferred = false)
+                    is SlotSave.ConfirmExpensive -> ModelSwitchOutcome.NeedsConfirm(saved.message)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                val msg = e.message.orEmpty()
+                val unsupported = msg.contains("doesn't have it yet") ||
+                    msg.contains("HTTP 404") ||
+                    msg.contains("HTTP 405") ||
+                    msg.contains("not available here")
+                if (!unsupported) {
+                    return ModelSwitchOutcome.Failed("Failed to switch model: $msg")
+                }
+                Timber.w(e, "[Models] POST /api/model/set unavailable; falling back to config.set --global")
+            }
+        }
         val value = buildString {
             append(model)
             if (provider.isNotBlank()) append(" --provider ").append(provider)
