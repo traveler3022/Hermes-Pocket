@@ -1,6 +1,7 @@
 package com.hermes.android.di
 
 import com.hermes.android.data.AppReleaseRepository
+import com.hermes.android.data.AvatarRepository
 import com.hermes.android.data.ChatUploadRepository
 import com.hermes.android.data.CronBlueprintsRepository
 import com.hermes.android.data.CronJobsRepository
@@ -43,6 +44,7 @@ import com.hermes.android.data.StorageFiles
 import com.hermes.android.data.StorageSpace
 import com.hermes.android.data.TaskRegistry
 import com.hermes.android.domain.achievements.Achievements
+import com.hermes.android.domain.avatar.AgentAvatarStore
 import com.hermes.android.domain.session.ArchivedChats
 import com.hermes.android.domain.vault.CredentialVault
 import com.hermes.android.domain.portal.NousPortal
@@ -131,6 +133,10 @@ abstract class DataModule {
 
     @Binds
     abstract fun bindGroupRooms(impl: GroupsRepository): GroupRooms
+
+    @Binds
+    @Singleton
+    abstract fun bindAgentAvatarStore(impl: AvatarRepository): AgentAvatarStore
 
     @Binds
     abstract fun bindHermesProfiles(impl: ProfilesRepository): HermesProfiles

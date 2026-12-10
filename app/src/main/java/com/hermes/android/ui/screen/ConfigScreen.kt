@@ -138,6 +138,7 @@ fun ConfigScreen(
     onNavigateToOps: () -> Unit = {},
     onNavigateToForeignSessions: () -> Unit = {},
     onNavigateToNousPortal: () -> Unit = {},
+    onNavigateToAvatarStudio: () -> Unit = {},
     themeModeState: ThemeModeState? = null,
     appLanguageState: AppLanguageState? = null,
     /** A [SettingsSection] name to open straight into (from Maintenance); back then leaves Settings. */
@@ -151,6 +152,8 @@ fun ConfigScreen(
     // the Server Connection screen uses (RuntimeViewModel maps the gateway's
     // ConnectionState to the UI-facing type).
     val runtimeViewModel: com.hermes.android.ui.viewmodel.RuntimeViewModel = hiltViewModel()
+    val avatarViewModel: com.hermes.android.ui.viewmodel.AvatarViewModel = hiltViewModel()
+    val avatarSize by avatarViewModel.avatarSize.collectAsStateWithLifecycle()
     val connection by runtimeViewModel.connectionState.collectAsStateWithLifecycle()
     val serverConfig by runtimeViewModel.serverConfig.collectAsStateWithLifecycle()
     val runtimeChoice by runtimeViewModel.runtimeChoice.collectAsStateWithLifecycle()
@@ -225,6 +228,9 @@ fun ConfigScreen(
                     appLanguageState = appLanguageState,
                     onOpenLanguage = { section = SettingsSection.LANGUAGE },
                     onOpenDrawer = { section = SettingsSection.DRAWER },
+                    onOpenAvatarStudio = onNavigateToAvatarStudio,
+                    avatarSize = avatarSize,
+                    onSelectAvatarSize = avatarViewModel::setAvatarSize,
                 )
                 SettingsSection.MEMORY -> MemorySection(uiState, viewModel, onOpenLearning = onNavigateToLearning)
                 SettingsSection.MODELS -> ModelsTab(uiState, viewModel, onOpen = { section = it })
