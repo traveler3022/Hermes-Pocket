@@ -1616,4 +1616,23 @@
     <string name="avatar_own_clip_refused_format">فرمت پشتیبانی نمی‌شود. یک ویدیوی MP4 یا MOV با کدک H.264 انتخاب کنید.</string>
     <string name="avatar_own_clip_refused_long">مدت کلیپ زیاد است (%1$d ثانیه). حداکثر مجاز ۱۵ ثانیه است.</string>
     <string name="avatar_own_clip_refused_large">حجم کلیپ زیاد است (%1$s). حداکثر مجاز ۳۰ مگابایت است.</string>
+    <string name="avatar_hermes_gen_title">ساخت همراه متحرک با هرمس</string>
+    <string name="avatar_hermes_gen_body">یک عکس مرجع انتخاب کنید یا شخصیت را توصیف کنید. هرمس ۴ طرح می‌سازد و طرح انتخابی شما را به انیمیشن چندحالتهٔ لوپ تبدیل می‌کند.</string>
+    <string name="avatar_hermes_gen_unavailable">هنوز بک‌اند ساخت تصویر با عکس مرجع روی هرمس فعال نیست. از تنظیمات ← ابزارها یک سرویس ساخت تصویر فعال کنید.</string>
+    <string name="avatar_hermes_ref_photo">انتخاب عکس مرجع</string>
+    <string name="avatar_hermes_ref_change">تغییر عکس مرجع</string>
+    <string name="avatar_hermes_prompt_hint">مثلاً: روباه کوچک ۳بعدی با عینک گرد و شال‌گردن</string>
+    <string name="avatar_hermes_generate_btn">ساخت ۴ طرح</string>
+    <string name="avatar_hermes_generating">در حال ساخت طرح‌ها…</string>
+    <string name="avatar_hermes_name_label">نام همراه</string>
+    <string name="avatar_hermes_hatch_btn">ساخت انیمیشن تمام حالت‌ها</string>
+    <string name="avatar_hermes_hatching">در حال ساخت فریم‌های انیمیشن…</string>
+    <string name="avatar_hermes_hatch_progress">در حال رسم %1$s (%2$d/%3$d)…</string>
+    <string name="avatar_hermes_adopt_btn">استفاده در چت</string>
+    <string name="avatar_hermes_discard_btn">حذف</string>
+    <string name="avatar_hermes_gallery_title">گالری همراهان هرمس</string>
+    <string name="avatar_hermes_gallery_body">کاراکترهای متحرک سرور هرمس شما، همگام با دسکتاپ</string>
+    <string name="avatar_hermes_gallery_refresh">به‌روزرسانی گالری</string>
+    <string name="avatar_hermes_gallery_loading">در حال بارگذاری گالری…</string>
+    <string name="avatar_hermes_gallery_empty">هنوز همراه متحرکی روی هرمس نصب نشده است.</string>
 </resources>

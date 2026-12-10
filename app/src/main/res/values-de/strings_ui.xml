@@ -1583,4 +1583,23 @@
     <string name="avatar_own_clip_refused_format">Nicht unterstütztes Format. Wähle ein H.264 MP4- oder MOV-Video.</string>
     <string name="avatar_own_clip_refused_long">Clip ist zu lang (%1$d s). Maximal 15 Sekunden erlaubt.</string>
     <string name="avatar_own_clip_refused_large">Clip ist zu groß (%1$s). Maximal 30 MB erlaubt.</string>
+    <string name="avatar_hermes_gen_title">Animierten Begleiter erstellen</string>
+    <string name="avatar_hermes_gen_body">Wähle ein Referenzfoto oder beschreibe eine Figur. Hermes zeichnet 4 Entwürfe und animiert deine Wahl für alle Stimmungen.</string>
+    <string name="avatar_hermes_gen_unavailable">Auf Hermes ist noch kein Bild-Backend mit Referenzbild-Unterstützung aktiv. Aktiviere es unter Einstellungen -&gt; Werkzeuge.</string>
+    <string name="avatar_hermes_ref_photo">Referenzfoto hinzufügen</string>
+    <string name="avatar_hermes_ref_change">Referenzfoto ändern</string>
+    <string name="avatar_hermes_prompt_hint">z. B. kleiner 3D-Fuchs mit runder Brille und Schal</string>
+    <string name="avatar_hermes_generate_btn">4 Entwürfe erstellen</string>
+    <string name="avatar_hermes_generating">Entwürfe werden gezeichnet…</string>
+    <string name="avatar_hermes_name_label">Name des Begleiters</string>
+    <string name="avatar_hermes_hatch_btn">Alle Stimmungen animieren</string>
+    <string name="avatar_hermes_hatching">Animationsframes werden gezeichnet…</string>
+    <string name="avatar_hermes_hatch_progress">Zeichne %1$s (%2$d/%3$d)…</string>
+    <string name="avatar_hermes_adopt_btn">Im Chat verwenden</string>
+    <string name="avatar_hermes_discard_btn">Verwerfen</string>
+    <string name="avatar_hermes_gallery_title">Hermes-Begleitergalerie</string>
+    <string name="avatar_hermes_gallery_body">Animierte Sprites von deinem Hermes-Server, synchron mit Desktop</string>
+    <string name="avatar_hermes_gallery_refresh">Galerie aktualisieren</string>
+    <string name="avatar_hermes_gallery_loading">Galerie wird geladen…</string>
+    <string name="avatar_hermes_gallery_empty">Noch keine Hermes-Begleiter installiert.</string>
 </resources>

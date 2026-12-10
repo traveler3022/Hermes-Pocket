@@ -385,6 +385,33 @@ sealed class GatewayEvent {
         val reason: String?,
     ) : GatewayEvent()
 
+    // ── Animated companion / pet ──────────────────────────────────────────
+
+    data class PetChanged(
+        override val sessionId: String?,
+        val enabled: Boolean,
+        val slug: String?,
+        val displayName: String?,
+        val spritesheetRevision: String?,
+    ) : GatewayEvent()
+
+    data class PetGenerateProgress(
+        override val sessionId: String?,
+        val token: String,
+        val count: Int,
+        val index: Int?,
+        val dataUri: String?,
+    ) : GatewayEvent()
+
+    data class PetHatchProgress(
+        override val sessionId: String?,
+        val event: String,
+        val detail: String?,
+        val state: String?,
+        val done: Int?,
+        val total: Int?,
+    ) : GatewayEvent()
+
     // ── Error ─────────────────────────────────────────────────────────────
 
     data class Error(

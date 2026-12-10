@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -1200,6 +1201,28 @@ class OkHttpGatewayClient @Inject constructor(
             "skin.changed" -> GatewayEvent.SkinChanged(sid, p["skin"]?.let { GatewayEventHelpers.parseSkinMap(it) })
             "dashboard.new_session_requested" -> GatewayEvent.DashboardNewSessionRequested(
                 sid, p["reason"].asText(),
+            )
+            "pet.changed" -> GatewayEvent.PetChanged(
+                sid,
+                enabled = (p["enabled"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                slug = p["slug"].asText(),
+                displayName = p["displayName"].asText(),
+                spritesheetRevision = p["spritesheetRevision"].asText(),
+            )
+            "pet.generate.progress" -> GatewayEvent.PetGenerateProgress(
+                sid,
+                token = p["token"].asText() ?: "",
+                count = (p["count"] as? JsonPrimitive)?.intOrNull ?: 0,
+                index = (p["index"] as? JsonPrimitive)?.intOrNull,
+                dataUri = p["dataUri"].asText(),
+            )
+            "pet.hatch.progress" -> GatewayEvent.PetHatchProgress(
+                sid,
+                event = p["event"].asText() ?: "",
+                detail = p["detail"].asText(),
+                state = p["state"].asText(),
+                done = (p["done"] as? JsonPrimitive)?.intOrNull ?: p["done"].asText()?.toIntOrNull(),
+                total = (p["total"] as? JsonPrimitive)?.intOrNull ?: p["total"].asText()?.toIntOrNull(),
             )
             "error" -> GatewayEvent.Error(sid, p["message"].asText())
             "todo.updated" -> GatewayEvent.TodoUpdated(

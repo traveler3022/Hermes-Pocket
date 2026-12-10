@@ -185,6 +185,18 @@ object GatewayMethods {
     const val DELEGATION_STATUS = "delegation.status"
     const val DELEGATION_PAUSE = "delegation.pause"
 
+    // Animated companion / pet spritesheet surface (tui_gateway/methods_session.py).
+    const val PET_INFO = "pet.info"
+    const val PET_GALLERY = "pet.gallery"
+    const val PET_THUMB = "pet.thumb"
+    const val PET_SELECT = "pet.select"
+    const val PET_DISABLE = "pet.disable"
+    const val PET_REMOVE = "pet.remove"
+    const val PET_GENERATE_STATUS = "pet.generate.status"
+    const val PET_GENERATE = "pet.generate"
+    const val PET_HATCH = "pet.hatch"
+    const val PET_CANCEL = "pet.cancel"
+
     // Chat completion. session.save (server-side JSON dump) and toolsets.list/
     // tools.show (near-duplicates of the already-wired tools.list) evaluated
     // and deliberately not wired — see commit history for why.

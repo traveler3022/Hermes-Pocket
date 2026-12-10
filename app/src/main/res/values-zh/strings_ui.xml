@@ -1585,4 +1585,23 @@
     <string name="avatar_own_clip_refused_format">格式不支持，请选择 H.264 编码的 MP4 或 MOV 视频。</string>
     <string name="avatar_own_clip_refused_long">片段过长（%1$d 秒），最长允许 15 秒。</string>
     <string name="avatar_own_clip_refused_large">片段过大（%1$s），最大允许 30 MB。</string>
+    <string name="avatar_hermes_gen_title">创建动态伙伴</string>
+    <string name="avatar_hermes_gen_body">选择参考照片或输入描述，Hermes 会生成 4 个候选形象，并将你选中的形象制作成多状态循环动画精灵。</string>
+    <string name="avatar_hermes_gen_unavailable">Hermes 尚未配置支持参考图的图像生成后端。请在 设置 -&gt; 工具 中启用后重试。</string>
+    <string name="avatar_hermes_ref_photo">添加参考照片</string>
+    <string name="avatar_hermes_ref_change">更换参考照片</string>
+    <string name="avatar_hermes_prompt_hint">例如：戴圆眼镜和围巾的小3D狐狸</string>
+    <string name="avatar_hermes_generate_btn">生成 4 个方案</string>
+    <string name="avatar_hermes_generating">正在生成方案…</string>
+    <string name="avatar_hermes_name_label">伙伴名称</string>
+    <string name="avatar_hermes_hatch_btn">生成全部状态动画</string>
+    <string name="avatar_hermes_hatching">正在绘制动画帧…</string>
+    <string name="avatar_hermes_hatch_progress">正在绘制 %1$s (%2$d/%3$d)…</string>
+    <string name="avatar_hermes_adopt_btn">在聊天中使用</string>
+    <string name="avatar_hermes_discard_btn">放弃</string>
+    <string name="avatar_hermes_gallery_title">Hermes 伙伴图库</string>
+    <string name="avatar_hermes_gallery_body">来自 Hermes 服务器的动态形象，与桌面端同步</string>
+    <string name="avatar_hermes_gallery_refresh">刷新图库</string>
+    <string name="avatar_hermes_gallery_loading">正在加载图库…</string>
+    <string name="avatar_hermes_gallery_empty">尚未安装任何 Hermes 动态伙伴。</string>
 </resources>

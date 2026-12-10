@@ -1582,4 +1582,23 @@
     <string name="avatar_own_clip_refused_format">非対応の形式です。H.264 の MP4 または MOV 動画を選択してください。</string>
     <string name="avatar_own_clip_refused_long">クリップが長すぎます（%1$d秒）。最大15秒です。</string>
     <string name="avatar_own_clip_refused_large">クリップが大きすぎます（%1$s）。最大30MBです。</string>
+    <string name="avatar_hermes_gen_title">アニメーション相棒を作成</string>
+    <string name="avatar_hermes_gen_body">参考写真を選ぶかキャラクターを説明してください。Hermes が4案を描き、選んだ1つを複数表情のループスプライトにします。</string>
+    <string name="avatar_hermes_gen_unavailable">参照画像対応の画像生成バックエンドが Hermes に未設定です。設定 -&gt; ツールで有効にしてください。</string>
+    <string name="avatar_hermes_ref_photo">参考写真を追加</string>
+    <string name="avatar_hermes_ref_change">参考写真を変更</string>
+    <string name="avatar_hermes_prompt_hint">例: 丸メガネとマフラーをした小さな3Dキツネ</string>
+    <string name="avatar_hermes_generate_btn">4案を作成</string>
+    <string name="avatar_hermes_generating">候補を作成中…</string>
+    <string name="avatar_hermes_name_label">相棒の名前</string>
+    <string name="avatar_hermes_hatch_btn">全表情をアニメーション化</string>
+    <string name="avatar_hermes_hatching">アニメーションを作成中…</string>
+    <string name="avatar_hermes_hatch_progress">%1$s を描画中 (%2$d/%3$d)…</string>
+    <string name="avatar_hermes_adopt_btn">チャットで使う</string>
+    <string name="avatar_hermes_discard_btn">破棄</string>
+    <string name="avatar_hermes_gallery_title">Hermes 相棒ギャラリー</string>
+    <string name="avatar_hermes_gallery_body">デスクトップと同期される Hermes サーバーのスプライト</string>
+    <string name="avatar_hermes_gallery_refresh">ギャラリーを更新</string>
+    <string name="avatar_hermes_gallery_loading">読み込み中…</string>
+    <string name="avatar_hermes_gallery_empty">インストール済みの相棒はまだありません。</string>
 </resources>

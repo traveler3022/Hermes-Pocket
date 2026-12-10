@@ -87,8 +87,18 @@ fun AvatarStudioScreen(
 ) {
     val context = LocalContext.current
     val avatarState by viewModel.state.collectAsStateWithLifecycle()
+    val activePet by viewModel.activePet.collectAsStateWithLifecycle()
+    val petGallery by viewModel.gallery.collectAsStateWithLifecycle()
+    val galleryLoading by viewModel.galleryLoading.collectAsStateWithLifecycle()
+    val petThumbs by viewModel.thumbs.collectAsStateWithLifecycle()
+    val genStatus by viewModel.genStatus.collectAsStateWithLifecycle()
+    val genState by viewModel.gen.collectAsStateWithLifecycle()
     val avatarSize by viewModel.avatarSize.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        viewModel.loadHermesPets()
+    }
     val profilesState by profilesViewModel.uiState.collectAsStateWithLifecycle()
     val activeProfile by profilesViewModel.active.collectAsStateWithLifecycle()
 
@@ -136,6 +146,9 @@ fun AvatarStudioScreen(
                         context.getString(R.string.avatar_photo_failed),
                         Toast.LENGTH_SHORT,
                     ).show()
+                }
+                is AvatarViewModel.Event.Message -> {
+                    Toast.makeText(context, event.text, Toast.LENGTH_LONG).show()
                 }
                 else -> Unit
             }
@@ -211,7 +224,7 @@ fun AvatarStudioScreen(
                             },
                         )
                     }
-                    if (avatarState.hasCustomOrPreset || serverAvatarBytes != null) {
+                    if (avatarState.hasCustomOrPreset || activePet != null || serverAvatarBytes != null) {
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -260,6 +273,7 @@ fun AvatarStudioScreen(
                         state = avatarState,
                         mood = previewMood,
                         discSize = 148.dp,
+                        petSprite = activePet,
                         serverAvatarBytes = serverAvatarBytes,
                         modifier = Modifier.scale(pop.value),
                     )
@@ -296,7 +310,7 @@ fun AvatarStudioScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(12.dp))
-                    val isDefaultSelected = !avatarState.hasCustomOrPreset && (avatarState.preferBuiltIn || serverAvatarBytes == null)
+                    val isDefaultSelected = activePet == null && !avatarState.hasCustomOrPreset && (avatarState.preferBuiltIn || serverAvatarBytes == null)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         item(key = "default-mascot") {
                             PresetCard(
@@ -312,7 +326,7 @@ fun AvatarStudioScreen(
                                 title = stringResource(preset.nameRes()),
                                 subtitle = stringResource(R.string.avatar_preset_five_moods_tag),
                                 drawableRes = preset.drawableFor(AgentMood.IDLE),
-                                selected = avatarState.preset == preset && avatarState.customBasePath == null,
+                                selected = activePet == null && avatarState.preset == preset && avatarState.customBasePath == null,
                                 onClick = { viewModel.selectPreset(preset, serverProfileName) },
                             )
                         }
@@ -341,6 +355,33 @@ fun AvatarStudioScreen(
                         )
                     }
                 }
+            }
+
+            // 2b. Hermes native animated companion generator + Petdex gallery (`pet.*`)
+            item(key = "hermes-pets") {
+                HermesPetStudioSection(
+                    activePet = activePet,
+                    gallery = petGallery,
+                    galleryLoading = galleryLoading,
+                    thumbs = petThumbs,
+                    genStatus = genStatus,
+                    gen = genState,
+                    previewMood = previewMood,
+                    busy = busy,
+                    onRefreshGallery = { viewModel.loadHermesPets(force = true) },
+                    onLoadThumb = viewModel::loadPetThumb,
+                    onSelectPet = viewModel::selectHermesPet,
+                    onPromptChange = viewModel::setGenPrompt,
+                    onPetNameChange = viewModel::setGenPetName,
+                    onReferencePicked = viewModel::setReferenceImage,
+                    onProviderSelect = viewModel::setGenProvider,
+                    onGenerateDrafts = viewModel::startGenerateDrafts,
+                    onSelectDraft = viewModel::selectDraft,
+                    onHatch = viewModel::startHatch,
+                    onAdoptHatched = viewModel::adoptHatched,
+                    onDiscardHatched = viewModel::discardHatched,
+                    onCancelGen = viewModel::cancelGeneration,
+                )
             }
 
             // 3. Header disc size selector (exact 5 sizes)
