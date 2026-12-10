@@ -128,8 +128,13 @@ class SessionRepository @Inject constructor(
         }
     }
 
-    private fun GatewayException.isSessionGone(): Boolean =
-        message.orEmpty().let { it.startsWith("RPC error 4001:") || it.startsWith("RPC error 4007:") }
+    private fun GatewayException.isSessionGone(): Boolean {
+        val reason = (errorData?.get("reason") as? JsonPrimitive)?.contentOrNull
+        if (reason != null) {
+            return reason == "not_found" || reason == "permission_denied"
+        }
+        return message.orEmpty().let { it.startsWith("RPC error 4001:") || it.startsWith("RPC error 4007:") }
+    }
 
     // ── Chats ──────────────────────────────────────────────────────────────
 
@@ -429,7 +434,8 @@ class SessionRepository @Inject constructor(
         return rows.mapNotNull { row ->
             val id = row.str("id")
             if (id.isEmpty()) return@mapNotNull null
-            val isOurs = row.str("source") == SessionSource.TASK && taskRegistry.isTask(id, id)
+            val src = row.str("source")
+            val isOurs = (src == SessionSource.TASK || src == "gui" || src == "local") && taskRegistry.isTask(id, id)
             if (!isOurs) return@mapNotNull null
             TaskHistoryRow(
                 id = id,

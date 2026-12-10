@@ -159,11 +159,12 @@ interface GatewayClient {
 
 /**
  * Thrown when an RPC request fails (error response, timeout, or not connected).
- * [code] and [rpcMessage] are set only for an error response from the server.
+ * [code], [rpcMessage], and [errorData] are set only for an error response from the server.
  */
 class GatewayException(
     message: String,
     cause: Throwable? = null,
     val code: Int? = null,
     val rpcMessage: String? = null,
+    val errorData: kotlinx.serialization.json.JsonObject? = null,
 ) : Exception(message, cause)

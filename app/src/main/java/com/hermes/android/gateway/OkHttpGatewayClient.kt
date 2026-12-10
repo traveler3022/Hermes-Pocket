@@ -115,6 +115,9 @@ class OkHttpGatewayClient @Inject constructor(
         }
     }
 
+    /** Tracks canonical v1.0.0 session authority state for the current socket. */
+    private val canonical = CanonicalGatewayProtocol()
+
     @Volatile
     private var webSocket: WebSocket? = null
 
@@ -283,6 +286,7 @@ class OkHttpGatewayClient @Inject constructor(
             }
             oldSocket?.close(1000, "reconnecting")
             eventSequence.reset()
+            canonical.reset()
 
             // The built-in Linux runtime's gateway is a child process on stdio; everything
             // else (Termux, remote) is a real WebSocket.
@@ -376,6 +380,7 @@ class OkHttpGatewayClient @Inject constructor(
             pendingRequests.values.forEach { it.completeExceptionally(GatewayException("Disconnected")) }
             pendingRequests.clear()
             nonTrackingRequestIds.clear()
+            canonical.reset()
             socket
         }
         // Close outside the lock (network call)
@@ -388,10 +393,11 @@ class OkHttpGatewayClient @Inject constructor(
         timeoutMs: Long,
         trackSession: Boolean,
     ): JsonElement {
+        ensureConnected()
         val profile = profileScope.profileFor(method, params)
-            ?: return send(method, params, timeoutMs, trackSession).also { profileScope.remember(null, it) }
+            ?: return dispatchSend(method, params, timeoutMs, trackSession).also { profileScope.remember(null, it) }
         return try {
-            send(method, params + ("profile" to JsonPrimitive(profile)), timeoutMs, trackSession)
+            dispatchSend(method, params + ("profile" to JsonPrimitive(profile)), timeoutMs, trackSession)
                 .also { profileScope.remember(profile, it) }
         } catch (e: GatewayException) {
             when {
@@ -402,16 +408,24 @@ class OkHttpGatewayClient @Inject constructor(
                 else -> throw e
             }
             Timber.w("[Gateway] $method without profile '$profile': ${e.rpcMessage}")
-            send(method, params, timeoutMs, trackSession).also { profileScope.remember(null, it) }
+            dispatchSend(method, params, timeoutMs, trackSession).also { profileScope.remember(null, it) }
         }
     }
 
-    private suspend fun send(
+    private suspend fun dispatchSend(
         method: String,
         params: Map<String, JsonElement>,
         timeoutMs: Long,
         trackSession: Boolean,
-    ): JsonElement {
+    ): JsonElement = if (canonical.isCanonical) {
+        canonical.execute(method, params, lastSessionId) { wireMethod, wireParams, track ->
+            send(wireMethod, wireParams, timeoutMs, trackSession && track)
+        }
+    } else {
+        send(method, params, timeoutMs, trackSession)
+    }
+
+    private suspend fun ensureConnected() {
         var state = _connectionState.value
         if (state is ConnectionState.Connected && webSocket == null) {
             // Stale Connected: the socket died but no callback downgraded the
@@ -431,6 +445,15 @@ class OkHttpGatewayClient @Inject constructor(
                 throw GatewayException("Not connected (state: $state)")
             }
         }
+    }
+
+    private suspend fun send(
+        method: String,
+        params: Map<String, JsonElement>,
+        timeoutMs: Long,
+        trackSession: Boolean,
+    ): JsonElement {
+        ensureConnected()
 
         val id = nextRequestId.getAndIncrement()
         if (!trackSession) nonTrackingRequestIds.add(id)
@@ -618,6 +641,7 @@ class OkHttpGatewayClient @Inject constructor(
             pendingRequests.values.forEach { it.completeExceptionally(GatewayException("Disconnected: $reason")) }
             pendingRequests.clear()
             nonTrackingRequestIds.clear()
+            canonical.reset()
 
             // Only a user-initiated disconnect() stops the machine. Failed is NOT
             // terminal — treating it as terminal is what used to strand the app
@@ -797,11 +821,15 @@ class OkHttpGatewayClient @Inject constructor(
             // — so this auto-resume was silently failing every time. Attach to
             // the still-live session via session.activate first; fall back to
             // resume for the (stored-id / reaped-session) cases.
-            val result = try {
-                request(GatewayMethods.SESSION_ACTIVATE, sessionAttachParams(GatewayMethods.SESSION_ACTIVATE, sessionId))
-            } catch (activateError: Exception) {
-                Timber.w("[Gateway] activate failed (${activateError.message}); trying session.resume")
+            val result = if (canonical.isCanonical) {
                 request(GatewayMethods.SESSION_RESUME, sessionAttachParams(GatewayMethods.SESSION_RESUME, sessionId))
+            } else {
+                try {
+                    request(GatewayMethods.SESSION_ACTIVATE, sessionAttachParams(GatewayMethods.SESSION_ACTIVATE, sessionId))
+                } catch (activateError: Exception) {
+                    Timber.w("[Gateway] activate failed (${activateError.message}); trying session.resume")
+                    request(GatewayMethods.SESSION_RESUME, sessionAttachParams(GatewayMethods.SESSION_RESUME, sessionId))
+                }
             }
             val liveId = (result as? JsonObject)?.get("session_id").sessionIdOrNull() ?: sessionId
             lastSessionId = liveId
@@ -949,6 +977,7 @@ class OkHttpGatewayClient @Inject constructor(
                     "RPC error ${response.error.code}: ${response.error.message}",
                     code = response.error.code,
                     rpcMessage = response.error.message,
+                    errorData = response.error.data,
                 )
             )
         } else if (response.result != null) {
@@ -1005,10 +1034,24 @@ class OkHttpGatewayClient @Inject constructor(
         emitEvent(event, "server request $method")
     }
 
-    override fun respondToServerRequest(id: String, result: JsonObject): Boolean =
-        sendFrame(
+    override fun respondToServerRequest(id: String, result: JsonObject): Boolean {
+        if (canonical.isCanonical) {
+            val prompt = canonical.findPrompt(id)
+            if (prompt != null && prompt.kind == "clarify") {
+                canonical.removePrompt(id)
+                val params = canonical.buildClarifyRespondParams(prompt, result)
+                scope.launch {
+                    runCatching {
+                        request(GatewayMethods.CLARIFY_RESPOND, params, timeoutMs = 15_000, trackSession = false)
+                    }.onFailure { Timber.w(it, "[Gateway] canonical clarify.respond failed for $id") }
+                }
+                return true
+            }
+        }
+        return sendFrame(
             JsonObject(mapOf("jsonrpc" to JsonPrimitive("2.0"), "id" to JsonPrimitive(id), "result" to result)),
         )
+    }
 
     override fun redeliverServerRequests(requests: kotlinx.serialization.json.JsonArray) {
         requests.forEach { (it as? JsonObject)?.let(::handleServerRequest) }
@@ -1031,6 +1074,11 @@ class OkHttpGatewayClient @Inject constructor(
         if (sid != null && seq != null && eventSequence.isGap(sid, seq)) {
             emitEvent(GatewayEvent.EventGap(sid), "event.gap")
         }
+
+        if (eventType == "gateway.ready") {
+            canonical.onGatewayReady(payload)
+        }
+        canonical.observeEvent(eventType, sid, params, payload)
 
         val event = parseEvent(eventType, sid, payload)
         if (event is GatewayEvent.GatewayReady) {
@@ -1145,8 +1193,35 @@ class OkHttpGatewayClient @Inject constructor(
                 p["preview"].asText(),
             )
             // Approval / clarify / sudo / secret arrive as server requests
-            // (handleServerRequest); this withdraws one that timed out or was
-            // interrupted before it was answered.
+            // (handleServerRequest) on legacy gateways, and as prompt events on
+            // canonical v1.0.0 gateways; settled/request.cancel withdraws them.
+            "approval.request" -> {
+                val promptId = p["prompt_id"].asText().orEmpty()
+                val enriched = JsonObject(
+                    p + mapOf(
+                        "session_id" to JsonPrimitive(sid.orEmpty()),
+                        "request_id" to JsonPrimitive(promptId),
+                    ),
+                )
+                ServerRequestParser.parse(promptId, "approval", enriched)
+                    ?: GatewayEvent.Unknown(sid, eventType, p.toMap())
+            }
+            "clarify.request" -> {
+                val promptId = p["prompt_id"].asText().orEmpty()
+                val enriched = JsonObject(p + ("session_id" to JsonPrimitive(sid.orEmpty())))
+                ServerRequestParser.parse(promptId, "clarify", enriched)
+                    ?: GatewayEvent.Unknown(sid, eventType, p.toMap())
+            }
+            "approval.settled" -> GatewayEvent.RequestCancel(
+                sid,
+                p["prompt_id"].asText() ?: "",
+                "approval",
+            )
+            "clarify.settled" -> GatewayEvent.RequestCancel(
+                sid,
+                p["prompt_id"].asText() ?: "",
+                "clarify",
+            )
             "request.cancel" -> GatewayEvent.RequestCancel(
                 sid,
                 p["id"].asText() ?: "",
@@ -1245,6 +1320,7 @@ class OkHttpGatewayClient @Inject constructor(
         pendingRequests.values.forEach { it.completeExceptionally(GatewayException("Client closed")) }
         pendingRequests.clear()
         nonTrackingRequestIds.clear()
+        canonical.reset()
         scope.cancel()
     }
 
