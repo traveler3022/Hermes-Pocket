@@ -1555,13 +1555,7 @@
     <string name="avatar_mood_error">出了点问题</string>
     <string name="avatar_presets_title">选择形象</string>
     <string name="avatar_presets_body">可选择默认动态形象、五种情绪预设或相册照片。基础图片会同步到当前配置文件。</string>
-    <string name="avatar_preset_default_name">默认形象</string>
     <string name="avatar_preset_animated_tag">动态</string>
-    <string name="avatar_preset_five_moods_tag">5种状态</string>
-    <string name="avatar_preset_moss_name">苔原信使</string>
-    <string name="avatar_preset_tide_name">潮汐匠人</string>
-    <string name="avatar_preset_dusk_name">暮色飞蛾</string>
-    <string name="avatar_preset_copper_name">赤铜橡果</string>
     <string name="avatar_choose_photo">从相册选择照片</string>
     <string name="avatar_photo_failed">无法读取该图片。</string>
     <string name="avatar_menu_export">保存到相册</string>
@@ -1613,6 +1607,7 @@
     <string name="avatar_hermes_pet_turn_off">关闭</string>
     <string name="avatar_custom_per_mood_title">按状态设置循环片段</string>
     <string name="avatar_custom_shared_with">与「%1$s」共用</string>
+    <string name="avatar_custom_use_saved">使用已保存的片段</string>
     <string name="avatar_preset_foxy_name">Foxy</string>
     <string name="avatar_preset_robo_name">Robo</string>
     <string name="avatar_preset_sky_name">Sky</string>

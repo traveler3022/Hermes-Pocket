@@ -401,6 +401,7 @@ internal fun HermesAutoGeneratorSection(
 @Composable
 internal fun HermesPetGalleryHeader(
     activePet: PetSpriteSheet?,
+    isPetSourceActive: Boolean,
     gallery: PetGallerySnapshot?,
     galleryLoading: Boolean,
     busy: Boolean,
@@ -437,7 +438,7 @@ internal fun HermesPetGalleryHeader(
             }
         }
 
-        if (activePet != null) {
+        if (isPetSourceActive && activePet != null) {
             Spacer(Modifier.height(10.dp))
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -483,6 +484,7 @@ internal fun HermesPetGalleryHeader(
 internal fun HermesPetGalleryRow(
     rowEntries: List<PetGalleryEntry>,
     activePet: PetSpriteSheet?,
+    isPetSourceActive: Boolean,
     thumbs: Map<String, ByteArray>,
     busy: Boolean,
     onLoadThumb: (PetGalleryEntry) -> Unit,
@@ -502,7 +504,7 @@ internal fun HermesPetGalleryRow(
                     runCatching { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }.getOrNull()
                 }
             }
-            val selected = activePet?.slug == entry.slug
+            val selected = isPetSourceActive && activePet?.slug == entry.slug
             Surface(
                 onClick = { onSelectPet(entry.slug) },
                 enabled = !busy,

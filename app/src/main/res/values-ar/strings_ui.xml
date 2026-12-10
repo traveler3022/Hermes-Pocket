@@ -1555,13 +1555,7 @@
     <string name="avatar_mood_error">حدث خطأ ما</string>
     <string name="avatar_presets_title">اختر وجهاً</string>
     <string name="avatar_presets_body">اختر الشخصية المتحركة أو قالباً بخمس حالات أو صورتك الخاصة. تتم مزامنة الصورة الأساسية مع الملف الشخصي النشط.</string>
-    <string name="avatar_preset_default_name">الشخصية الافتراضية</string>
     <string name="avatar_preset_animated_tag">متحرك</string>
-    <string name="avatar_preset_five_moods_tag">5 حالات</string>
-    <string name="avatar_preset_moss_name">ساعي الطحلب</string>
-    <string name="avatar_preset_tide_name">مبتكر المد</string>
-    <string name="avatar_preset_dusk_name">عثة الغسق</string>
-    <string name="avatar_preset_copper_name">بلوطة النحاس</string>
     <string name="avatar_choose_photo">اختيار صورة من المعرض</string>
     <string name="avatar_photo_failed">تعذر تحميل هذه الصورة.</string>
     <string name="avatar_menu_export">حفظ في المعرض</string>
@@ -1613,6 +1607,7 @@
     <string name="avatar_hermes_pet_turn_off">إيقاف</string>
     <string name="avatar_custom_per_mood_title">مقاطع مخصصة لكل حالة</string>
     <string name="avatar_custom_shared_with">مشترك مع %1$s</string>
+    <string name="avatar_custom_use_saved">استخدام المقاطع المحفوظة</string>
     <string name="avatar_preset_foxy_name">فوكسي</string>
     <string name="avatar_preset_robo_name">روبو</string>
     <string name="avatar_preset_sky_name">سكاي</string>

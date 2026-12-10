@@ -1552,13 +1552,7 @@
     <string name="avatar_mood_error">問題が発生しました</string>
     <string name="avatar_presets_title">アバターを選ぶ</string>
     <string name="avatar_presets_body">アニメーションマスコット、5表情プリセット、または自分の写真を選択できます。ベース画像はアクティブなプロファイルに同期されます。</string>
-    <string name="avatar_preset_default_name">デフォルト</string>
     <string name="avatar_preset_animated_tag">アニメーション</string>
-    <string name="avatar_preset_five_moods_tag">5表情</string>
-    <string name="avatar_preset_moss_name">モスクーリエ</string>
-    <string name="avatar_preset_tide_name">タイドティンカー</string>
-    <string name="avatar_preset_dusk_name">ダスクモス</string>
-    <string name="avatar_preset_copper_name">コッパーエイコーン</string>
     <string name="avatar_choose_photo">ギャラリーから写真を選択</string>
     <string name="avatar_photo_failed">その画像を読み込めませんでした。</string>
     <string name="avatar_menu_export">ギャラリーに保存</string>
@@ -1610,6 +1604,7 @@
     <string name="avatar_hermes_pet_turn_off">オフにする</string>
     <string name="avatar_custom_per_mood_title">状態ごとのループクリップ</string>
     <string name="avatar_custom_shared_with">%1$s と共有</string>
+    <string name="avatar_custom_use_saved">保存済みクリップを使う</string>
     <string name="avatar_preset_foxy_name">フォクシー</string>
     <string name="avatar_preset_robo_name">ロボ</string>
     <string name="avatar_preset_sky_name">スカイ</string>

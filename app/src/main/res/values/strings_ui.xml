@@ -1606,13 +1606,7 @@
     <string name="avatar_mood_error">Something went wrong</string>
     <string name="avatar_presets_title">Choose a face</string>
     <string name="avatar_presets_body">Pick the animated mascot, a five-mood preset, or your own photo. The base image syncs with your active profile.</string>
-    <string name="avatar_preset_default_name">Default mascot</string>
     <string name="avatar_preset_animated_tag">Animated</string>
-    <string name="avatar_preset_five_moods_tag">5 moods</string>
-    <string name="avatar_preset_moss_name">Moss Courier</string>
-    <string name="avatar_preset_tide_name">Tide Tinker</string>
-    <string name="avatar_preset_dusk_name">Dusk Moth</string>
-    <string name="avatar_preset_copper_name">Copper Acorn</string>
     <string name="avatar_choose_photo">Choose photo from gallery</string>
     <string name="avatar_photo_failed">Could not load that image.</string>
     <string name="avatar_menu_export">Save to gallery</string>
@@ -1664,6 +1658,7 @@
     <string name="avatar_hermes_pet_turn_off">Turn off</string>
     <string name="avatar_custom_per_mood_title">Per-mood looping clips</string>
     <string name="avatar_custom_shared_with">Shared with %1$s</string>
+    <string name="avatar_custom_use_saved">Use saved clips</string>
     <string name="avatar_preset_foxy_name">Foxy</string>
     <string name="avatar_preset_robo_name">Robo</string>
     <string name="avatar_preset_sky_name">Sky</string>

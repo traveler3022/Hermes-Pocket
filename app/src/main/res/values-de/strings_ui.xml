@@ -1553,13 +1553,7 @@
     <string name="avatar_mood_error">Etwas ist schiefgelaufen</string>
     <string name="avatar_presets_title">Gesicht wählen</string>
     <string name="avatar_presets_body">Wähle das animierte Maskottchen, eine 5-Stimmungen-Vorlage oder ein eigenes Foto. Das Basisbild wird mit dem aktiven Profil synchronisiert.</string>
-    <string name="avatar_preset_default_name">Standard-Maskottchen</string>
     <string name="avatar_preset_animated_tag">Animiert</string>
-    <string name="avatar_preset_five_moods_tag">5 Stimmungen</string>
-    <string name="avatar_preset_moss_name">Moosbote</string>
-    <string name="avatar_preset_tide_name">Gezeitenbastler</string>
-    <string name="avatar_preset_dusk_name">Dämmermotte</string>
-    <string name="avatar_preset_copper_name">Kupfereichel</string>
     <string name="avatar_choose_photo">Foto aus Galerie wählen</string>
     <string name="avatar_photo_failed">Dieses Bild konnte nicht geladen werden.</string>
     <string name="avatar_menu_export">In Galerie speichern</string>
@@ -1611,6 +1605,7 @@
     <string name="avatar_hermes_pet_turn_off">Ausschalten</string>
     <string name="avatar_custom_per_mood_title">Loop-Clips pro Stimmung</string>
     <string name="avatar_custom_shared_with">Geteilt mit %1$s</string>
+    <string name="avatar_custom_use_saved">Gespeicherte Clips verwenden</string>
     <string name="avatar_preset_foxy_name">Foxy</string>
     <string name="avatar_preset_robo_name">Robo</string>
     <string name="avatar_preset_sky_name">Sky</string>

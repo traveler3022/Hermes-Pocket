@@ -74,6 +74,7 @@ import com.hermes.android.R
 import com.hermes.android.domain.avatar.AgentMood
 import com.hermes.android.domain.avatar.AvatarPreset
 import com.hermes.android.domain.avatar.AvatarSize
+import com.hermes.android.domain.avatar.AvatarSource
 import com.hermes.android.ui.design.HermesScaffold
 import com.hermes.android.ui.icons.filled.PhotoCamera
 import com.hermes.android.ui.viewmodel.AvatarViewModel
@@ -121,7 +122,6 @@ fun AvatarStudioScreen(
     }
     val profileTitle = resolvedProfile?.title ?: stringResource(R.string.app_name)
     val serverProfileName = resolvedProfile?.name ?: activeProfile
-    val serverAvatarBytes = serverProfileName?.let { profilesState.avatars[it] }
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     val selectedTab = AvatarStudioTab.entries.getOrElse(selectedTabIndex) { AvatarStudioTab.AUTO }
@@ -228,7 +228,7 @@ fun AvatarStudioScreen(
                             },
                         )
                     }
-                    if (avatarState.ownClip != null || avatarState.ownMoodClips.isNotEmpty()) {
+                    if (avatarState.hasCustomClips) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.avatar_own_clip_default)) },
                             onClick = {
@@ -237,7 +237,10 @@ fun AvatarStudioScreen(
                             },
                         )
                     }
-                    if (avatarState.hasCustomOrPreset || activePet != null || serverAvatarBytes != null) {
+                    if (avatarState.source != AvatarSource.PRESET ||
+                        avatarState.preset != AvatarPreset.DEFAULT ||
+                        activePet != null
+                    ) {
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -287,7 +290,6 @@ fun AvatarStudioScreen(
                         mood = previewMood,
                         discSize = 148.dp,
                         petSprite = activePet,
-                        serverAvatarBytes = serverAvatarBytes,
                         modifier = Modifier.scale(pop.value),
                     )
                     Spacer(Modifier.height(10.dp))
@@ -354,30 +356,14 @@ fun AvatarStudioScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(12.dp))
-                            val isDefaultSelected = activePet == null &&
-                                !avatarState.hasCustomOrPreset &&
-                                (avatarState.preferBuiltIn || serverAvatarBytes == null)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                item(key = "default-mascot") {
-                                    PresetCard(
-                                        title = stringResource(R.string.avatar_preset_default_name),
-                                        subtitle = stringResource(R.string.avatar_preset_animated_tag),
-                                        drawableRes = R.drawable.avatar_default_idle,
-                                        selected = isDefaultSelected,
-                                        onClick = { viewModel.resetToDefault(serverProfileName) },
-                                    )
-                                }
                                 items(AvatarPreset.entries, key = { it.id }) { preset ->
                                     PresetCard(
                                         title = stringResource(preset.nameRes()),
-                                        subtitle = stringResource(
-                                            if (preset.animated) R.string.avatar_preset_animated_tag
-                                            else R.string.avatar_preset_five_moods_tag
-                                        ),
+                                        subtitle = stringResource(R.string.avatar_preset_animated_tag),
                                         drawableRes = preset.drawableFor(AgentMood.IDLE),
-                                        selected = activePet == null &&
-                                            avatarState.preset == preset &&
-                                            avatarState.customBasePath == null,
+                                        selected = avatarState.source == AvatarSource.PRESET &&
+                                            avatarState.preset == preset,
                                         onClick = { viewModel.selectPreset(preset, serverProfileName) },
                                     )
                                 }
@@ -385,7 +371,6 @@ fun AvatarStudioScreen(
                             Spacer(Modifier.height(14.dp))
                             OutlinedButton(
                                 onClick = { launchImagePicker(photoPicker) },
-                                enabled = !busy,
                                 modifier = Modifier.fillMaxWidth().height(46.dp),
                                 shape = CircleShape,
                             ) {
@@ -433,10 +418,12 @@ fun AvatarStudioScreen(
                 }
 
                 AvatarStudioTab.HERMES_PET -> {
+                    val isPetSourceActive = avatarState.source == AvatarSource.HERMES_PET
                     item(key = "tab-hermes-pet-header") {
                         Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                             HermesPetGalleryHeader(
                                 activePet = activePet,
+                                isPetSourceActive = isPetSourceActive,
                                 gallery = petGallery,
                                 galleryLoading = galleryLoading,
                                 busy = busy,
@@ -453,6 +440,7 @@ fun AvatarStudioScreen(
                         HermesPetGalleryRow(
                             rowEntries = rowEntries,
                             activePet = activePet,
+                            isPetSourceActive = isPetSourceActive,
                             thumbs = petThumbs,
                             busy = busy,
                             onLoadThumb = viewModel::loadPetThumb,
@@ -504,6 +492,20 @@ fun AvatarStudioScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(12.dp))
+                            if (avatarState.hasCustomClips && avatarState.source != AvatarSource.CUSTOM_CLIP) {
+                                Button(
+                                    onClick = { viewModel.activateCustomClips() },
+                                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                                    shape = CircleShape,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.avatar_custom_use_saved),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                                Spacer(Modifier.height(10.dp))
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -76,6 +76,7 @@ import com.hermes.android.R
 import com.hermes.android.domain.avatar.AgentMood
 import com.hermes.android.domain.avatar.AvatarPreset
 import com.hermes.android.domain.avatar.AvatarSize
+import com.hermes.android.domain.avatar.AvatarSource
 import com.hermes.android.domain.avatar.PetSpriteLayout
 import com.hermes.android.domain.avatar.PetSpriteSheet
 import com.hermes.android.domain.avatar.ProfileAvatarState
@@ -87,24 +88,6 @@ private const val ERROR_AFTERGLOW_MS = 4_000L
 
 /** How far the name pill rides up over the chin of the face disc. */
 val AVATAR_PILL_OVERLAP: Dp = 10.dp
-
-@DrawableRes
-fun AgentMood.defaultDrawable(): Int = when (this) {
-    AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.drawable.avatar_default_idle
-    AgentMood.WORKING, AgentMood.MAKING -> R.drawable.avatar_default_working
-    AgentMood.WAITING -> R.drawable.avatar_default_waiting
-    AgentMood.HAPPY -> R.drawable.avatar_default_happy
-    AgentMood.ERROR -> R.drawable.avatar_default_error
-}
-
-@RawRes
-fun AgentMood.defaultMotion(): Int? = when (this) {
-    AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.raw.avatar_motion_idle
-    AgentMood.WORKING, AgentMood.MAKING -> R.raw.avatar_motion_working
-    AgentMood.WAITING -> R.raw.avatar_motion_waiting
-    AgentMood.HAPPY -> R.raw.avatar_motion_happy
-    AgentMood.ERROR -> null
-}
 
 @StringRes
 fun AgentMood.labelRes(): Int = when (this) {
@@ -149,34 +132,6 @@ fun AvatarPreset.drawableFor(mood: AgentMood): Int = when (this) {
         AgentMood.WORKING, AgentMood.MAKING, AgentMood.WAITING -> R.drawable.avatar_sky_working
         AgentMood.HAPPY -> R.drawable.avatar_sky_milestone
     }
-    AvatarPreset.MOSS_COURIER -> when (mood) {
-        AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.drawable.avatar_preset_moss_courier_idle
-        AgentMood.WORKING, AgentMood.MAKING -> R.drawable.avatar_preset_moss_courier_working
-        AgentMood.WAITING -> R.drawable.avatar_preset_moss_courier_waiting
-        AgentMood.HAPPY -> R.drawable.avatar_preset_moss_courier_happy
-        AgentMood.ERROR -> R.drawable.avatar_preset_moss_courier_error
-    }
-    AvatarPreset.TIDE_TINKER -> when (mood) {
-        AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.drawable.avatar_preset_tide_tinker_idle
-        AgentMood.WORKING, AgentMood.MAKING -> R.drawable.avatar_preset_tide_tinker_working
-        AgentMood.WAITING -> R.drawable.avatar_preset_tide_tinker_waiting
-        AgentMood.HAPPY -> R.drawable.avatar_preset_tide_tinker_happy
-        AgentMood.ERROR -> R.drawable.avatar_preset_tide_tinker_error
-    }
-    AvatarPreset.DUSK_MOTH -> when (mood) {
-        AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.drawable.avatar_preset_dusk_moth_idle
-        AgentMood.WORKING, AgentMood.MAKING -> R.drawable.avatar_preset_dusk_moth_working
-        AgentMood.WAITING -> R.drawable.avatar_preset_dusk_moth_waiting
-        AgentMood.HAPPY -> R.drawable.avatar_preset_dusk_moth_happy
-        AgentMood.ERROR -> R.drawable.avatar_preset_dusk_moth_error
-    }
-    AvatarPreset.COPPER_ACORN -> when (mood) {
-        AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.drawable.avatar_preset_copper_acorn_idle
-        AgentMood.WORKING, AgentMood.MAKING -> R.drawable.avatar_preset_copper_acorn_working
-        AgentMood.WAITING -> R.drawable.avatar_preset_copper_acorn_waiting
-        AgentMood.HAPPY -> R.drawable.avatar_preset_copper_acorn_happy
-        AgentMood.ERROR -> R.drawable.avatar_preset_copper_acorn_error
-    }
 }
 
 @RawRes
@@ -204,10 +159,6 @@ fun AvatarPreset.motionFor(mood: AgentMood): Int? = when (this) {
         AgentMood.HAPPY -> R.raw.avatar_sky_milestone
         AgentMood.ERROR -> null
     }
-    AvatarPreset.MOSS_COURIER,
-    AvatarPreset.TIDE_TINKER,
-    AvatarPreset.DUSK_MOTH,
-    AvatarPreset.COPPER_ACORN -> null
 }
 
 @StringRes
@@ -215,10 +166,6 @@ fun AvatarPreset.nameRes(): Int = when (this) {
     AvatarPreset.FOXY -> R.string.avatar_preset_foxy_name
     AvatarPreset.ROBO -> R.string.avatar_preset_robo_name
     AvatarPreset.SKY -> R.string.avatar_preset_sky_name
-    AvatarPreset.MOSS_COURIER -> R.string.avatar_preset_moss_name
-    AvatarPreset.TIDE_TINKER -> R.string.avatar_preset_tide_name
-    AvatarPreset.DUSK_MOTH -> R.string.avatar_preset_dusk_name
-    AvatarPreset.COPPER_ACORN -> R.string.avatar_preset_copper_name
 }
 
 /**
@@ -271,7 +218,6 @@ fun AgentAvatar(
     mood: AgentMood,
     size: Dp,
     petSprite: PetSpriteSheet? = null,
-    serverAvatarBytes: ByteArray? = null,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     onClick: (() -> Unit)? = null,
@@ -350,11 +296,6 @@ fun AgentAvatar(
     val customBitmap = remember(state.customBasePath, state.customBaseModified) {
         state.customBasePath?.let { decodeFileBitmap(it) }
     }
-    val serverBitmap = remember(serverAvatarBytes) {
-        serverAvatarBytes?.let { bytes ->
-            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
-        }
-    }
     val ownPoster = remember(state.ownPosterPath, state.ownClip?.modified) {
         state.ownPosterPath?.let { decodeFileBitmap(it) }
     }
@@ -370,7 +311,10 @@ fun AgentAvatar(
         }
         .clip(CircleShape)
 
-    val own = state.ownClip
+    val showPet = state.source == AvatarSource.HERMES_PET && petSprite != null
+    val showPhoto = state.source == AvatarSource.PHOTO && customBitmap != null
+    val showCustom = state.source == AvatarSource.CUSTOM_CLIP && state.hasCustomClips
+
     Box(if (onClick != null) baseModifier.clickable(onClick = onClick) else baseModifier) {
         Crossfade(
             targetState = mood,
@@ -378,21 +322,15 @@ fun AgentAvatar(
             label = "avatarMood",
             modifier = Modifier.size(size),
         ) { current ->
-            val (moodOwn, moodPosterPath) = state.resolveOwnMoodClip(current)
-            val moodPoster = remember(moodPosterPath, moodOwn?.modified) {
-                moodPosterPath?.let { decodeFileBitmap(it) }
-            }
-            val poster = moodPoster ?: ownPoster
-
             when {
-                petSprite != null && moodOwn == null && own == null -> {
+                showPet && petSprite != null -> {
                     PetSpriteCanvas(
                         sheet = petSprite,
                         mood = current,
                         modifier = Modifier.size(size),
                     )
                 }
-                customBitmap != null -> {
+                showPhoto && customBitmap != null -> {
                     Image(
                         bitmap = customBitmap,
                         contentDescription = contentDescription,
@@ -400,33 +338,31 @@ fun AgentAvatar(
                         modifier = Modifier.size(size),
                     )
                 }
-                (moodOwn != null || own != null) && poster != null -> {
-                    Image(
-                        bitmap = poster,
-                        contentDescription = contentDescription,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(size),
-                    )
-                }
-                state.preset != null -> {
-                    Image(
-                        painter = painterResource(state.preset.drawableFor(current)),
-                        contentDescription = contentDescription,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(size),
-                    )
-                }
-                !state.preferBuiltIn && serverBitmap != null -> {
-                    Image(
-                        bitmap = serverBitmap,
-                        contentDescription = contentDescription,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(size),
-                    )
+                showCustom -> {
+                    val (moodOwn, moodPosterPath) = state.resolveOwnMoodClip(current)
+                    val moodPoster = remember(moodPosterPath, moodOwn?.modified) {
+                        moodPosterPath?.let { decodeFileBitmap(it) }
+                    }
+                    val poster = moodPoster ?: ownPoster
+                    if (poster != null) {
+                        Image(
+                            bitmap = poster,
+                            contentDescription = contentDescription,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(size),
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(state.preset.drawableFor(current)),
+                            contentDescription = contentDescription,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(size),
+                        )
+                    }
                 }
                 else -> {
                     Image(
-                        painter = painterResource(current.defaultDrawable()),
+                        painter = painterResource(state.preset.drawableFor(current)),
                         contentDescription = contentDescription,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.size(size),
@@ -437,41 +373,31 @@ fun AgentAvatar(
 
         // Keep at most ONE active MediaPlayer outside Crossfade so overlapping mood fades
         // never race two TextureViews/MediaPlayers or tear down shared clips on mood switches.
-        val activeMoodClip = state.resolveOwnMoodClip(mood).first
-        val isBuiltInDefault = petSprite == null &&
-            customBitmap == null &&
-            state.preset == null &&
-            (state.preferBuiltIn || serverBitmap == null)
-        val presetMotionRes = if (petSprite == null && customBitmap == null && own == null && activeMoodClip == null) {
-            state.preset?.motionFor(mood)
+        val activeCustomClip = if (showCustom) {
+            state.resolveOwnMoodClip(mood).first ?: state.ownClip
         } else {
             null
         }
-        val builtInMotionRes = when {
-            presetMotionRes != null -> presetMotionRes
-            isBuiltInDefault && own == null && activeMoodClip == null -> mood.defaultMotion()
-            else -> null
+        val presetMotionRes = if (!showPet && !showPhoto && !showCustom) {
+            state.preset.motionFor(mood)
+        } else {
+            null
         }
         when {
-            activeMoodClip != null -> {
-                key(activeMoodClip.key) {
-                    LoopingClip(key = activeMoodClip.key, modifier = Modifier.size(size)) { player ->
-                        player.setDataSource(activeMoodClip.path)
+            activeCustomClip != null -> {
+                val clipKey = "file:${activeCustomClip.key}"
+                key(clipKey) {
+                    LoopingClip(key = clipKey, modifier = Modifier.size(size)) { player ->
+                        player.setDataSource(activeCustomClip.path)
                     }
                 }
             }
-            own != null -> {
-                key(own.key) {
-                    LoopingClip(key = own.key, modifier = Modifier.size(size)) { player ->
-                        player.setDataSource(own.path)
-                    }
-                }
-            }
-            builtInMotionRes != null -> {
+            presetMotionRes != null -> {
                 val context = LocalContext.current
-                key(builtInMotionRes) {
-                    LoopingClip(key = "raw:$builtInMotionRes", modifier = Modifier.size(size)) { player ->
-                        context.resources.openRawResourceFd(builtInMotionRes).use { fd ->
+                val clipKey = "raw:$presetMotionRes"
+                key(clipKey) {
+                    LoopingClip(key = clipKey, modifier = Modifier.size(size)) { player ->
+                        context.resources.openRawResourceFd(presetMotionRes).use { fd ->
                             player.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
                         }
                     }
@@ -488,7 +414,6 @@ fun AgentAvatarDisc(
     mood: AgentMood,
     discSize: Dp,
     petSprite: PetSpriteSheet? = null,
-    serverAvatarBytes: ByteArray? = null,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     onClick: (() -> Unit)? = null,
@@ -505,7 +430,6 @@ fun AgentAvatarDisc(
             mood = mood,
             size = discSize,
             petSprite = petSprite,
-            serverAvatarBytes = serverAvatarBytes,
             contentDescription = contentDescription,
             onClick = onClick,
         )

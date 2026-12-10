@@ -39,8 +39,8 @@ import java.util.UUID
 import javax.inject.Inject
 
 /**
- * Coordinates the live agent avatar state (local presets/photos/OwnClip + Hermes native
- * animated companion spritesheets via `pet.*`) for the active profile.
+ * Coordinates the live agent avatar state (bundled Foxy/Robo/Sky packs, gallery photo,
+ * custom clips, and Hermes native `pet.*` spritesheets) for the active profile.
  */
 @HiltViewModel
 class AvatarViewModel @Inject constructor(
@@ -92,6 +92,7 @@ class AvatarViewModel @Inject constructor(
     val avatarSize: StateFlow<AvatarSize> = store.avatarSize
     val activePet: StateFlow<PetSpriteSheet?> = pets.activeSprite
 
+    /** Busy flag ONLY for slow gateway mutations (`pet.select`, `pet.remove`, export) — never blocks local switches. */
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
@@ -123,6 +124,7 @@ class AvatarViewModel @Inject constructor(
     val events: SharedFlow<Event> = _events.asSharedFlow()
 
     private var activeGenJob: Job? = null
+    private var disablePetJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -163,36 +165,34 @@ class AvatarViewModel @Inject constructor(
         }
     }
 
-    // ── Local avatar & size ─────────────────────────────────────────────
+    // ── Local avatar & size (always instant, never locked by server sync) ──
 
     fun setAvatarSize(size: AvatarSize) {
         store.setAvatarSize(size)
     }
 
     fun selectPreset(preset: AvatarPreset, serverProfileName: String? = null) {
-        if (_busy.value) return
         viewModelScope.launch {
-            _busy.value = true
-            try {
-                if (pets.activeSprite.value != null) pets.disable()
-                store.selectPreset(preset, serverProfileName)
-            } finally {
-                _busy.value = false
-            }
+            store.selectPreset(preset, serverProfileName)
+            disableHermesPetInBackground()
         }
     }
 
     fun adoptPhoto(uri: Uri, serverProfileName: String? = null) {
-        if (_busy.value) return
         viewModelScope.launch {
-            _busy.value = true
-            try {
-                if (pets.activeSprite.value != null) pets.disable()
-                val res = store.adoptPhoto(uri, serverProfileName)
-                if (res.isFailure) _events.tryEmit(Event.PhotoFailed)
-            } finally {
-                _busy.value = false
+            val res = store.adoptPhoto(uri, serverProfileName)
+            if (res.isFailure) {
+                _events.tryEmit(Event.PhotoFailed)
+            } else {
+                disableHermesPetInBackground()
             }
+        }
+    }
+
+    fun activateCustomClips() {
+        viewModelScope.launch {
+            store.activateCustomClips()
+            disableHermesPetInBackground()
         }
     }
 
@@ -220,6 +220,7 @@ class AvatarViewModel @Inject constructor(
             try {
                 store.adoptOwnClip(current.pending, current.mood)
                 _pendingClip.value = null
+                disableHermesPetInBackground()
             } finally {
                 _clipBusy.value = false
             }
@@ -233,27 +234,15 @@ class AvatarViewModel @Inject constructor(
     }
 
     fun clearOwnClip(mood: AgentMood? = null) {
-        if (_busy.value) return
         viewModelScope.launch {
-            _busy.value = true
-            try {
-                store.clearOwnClip(mood)
-            } finally {
-                _busy.value = false
-            }
+            store.clearOwnClip(mood)
         }
     }
 
     fun resetToDefault(serverProfileName: String? = null) {
-        if (_busy.value) return
         viewModelScope.launch {
-            _busy.value = true
-            try {
-                if (pets.activeSprite.value != null) pets.disable()
-                store.resetToDefault(serverProfileName)
-            } finally {
-                _busy.value = false
-            }
+            store.resetToDefault(serverProfileName)
+            disableHermesPetInBackground()
         }
     }
 
@@ -271,6 +260,14 @@ class AvatarViewModel @Inject constructor(
             } finally {
                 _busy.value = false
             }
+        }
+    }
+
+    private fun disableHermesPetInBackground() {
+        if (pets.activeSprite.value == null) return
+        disablePetJob?.cancel()
+        disablePetJob = viewModelScope.launch {
+            runCatching { pets.disable() }
         }
     }
 
@@ -307,30 +304,16 @@ class AvatarViewModel @Inject constructor(
 
     fun selectHermesPet(slug: String) {
         if (_busy.value) return
+        disablePetJob?.cancel()
         viewModelScope.launch {
             _busy.value = true
             try {
                 val res = pets.select(slug)
                 res.onSuccess {
+                    store.activateHermesPet()
                     _gallery.update { it?.copy(enabled = true, activeSlug = slug) }
                 }.onFailure { err ->
                     _events.tryEmit(Event.Message(err.message ?: "Could not activate companion"))
-                }
-            } finally {
-                _busy.value = false
-            }
-        }
-    }
-
-    fun removeHermesPet(slug: String) {
-        if (_busy.value) return
-        viewModelScope.launch {
-            _busy.value = true
-            try {
-                pets.remove(slug).onSuccess {
-                    loadHermesPets(force = true)
-                }.onFailure { err ->
-                    _events.tryEmit(Event.Message(err.message ?: "Could not remove companion"))
                 }
             } finally {
                 _busy.value = false
@@ -462,10 +445,12 @@ class AvatarViewModel @Inject constructor(
     fun adoptHatched() {
         val outcome = _gen.value.hatched ?: return
         if (_busy.value) return
+        disablePetJob?.cancel()
         viewModelScope.launch {
             _busy.value = true
             try {
                 pets.select(outcome.slug).onSuccess {
+                    store.activateHermesPet()
                     _gen.value = PetGenerationUiState()
                     loadHermesPets(force = true)
                 }.onFailure { err ->

@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The agent's live mood, driving both the header disc and the studio preview.
- * Supports the full 7 active states plus error, with smart shared-clip fallback
+ * Supports 7 active states plus error, with smart shared-clip fallback
  * (connecting/waking -> idle; making/waiting -> working) when a state has no
  * dedicated clip of its own.
  */
@@ -49,18 +49,32 @@ enum class AvatarSize(val id: String, val discDp: Int?) {
     }
 }
 
-/** Bundled character presets shipped with the app (both animated video packs and 5-mood illustrations). */
-enum class AvatarPreset(val id: String, val animated: Boolean = false) {
-    FOXY("foxy", animated = true),
-    ROBO("robo", animated = true),
-    SKY("sky", animated = true),
-    MOSS_COURIER("moss-courier"),
-    TIDE_TINKER("tide-tinker"),
-    DUSK_MOTH("dusk-moth"),
-    COPPER_ACORN("copper-acorn");
+/** Bundled animated character packs shipped with Hermes Pocket. */
+enum class AvatarPreset(val id: String) {
+    FOXY("foxy"),
+    ROBO("robo"),
+    SKY("sky");
 
     companion object {
+        val DEFAULT: AvatarPreset = FOXY
+
         fun byId(id: String?): AvatarPreset? = entries.firstOrNull { it.id == id }
+    }
+}
+
+/**
+ * Which avatar source is actively rendered on the chat header and studio preview.
+ * Switching source is explicit so switching between built-in packs, custom clips,
+ * a gallery photo, and a Hermes Pet never gets stuck behind another layer.
+ */
+enum class AvatarSource(val id: String) {
+    PRESET("preset"),
+    PHOTO("photo"),
+    CUSTOM_CLIP("custom_clip"),
+    HERMES_PET("hermes_pet");
+
+    companion object {
+        fun byId(id: String?): AvatarSource? = entries.firstOrNull { it.id == id }
     }
 }
 
@@ -74,23 +88,21 @@ data class AvatarClip(
 
 /**
  * Resolved avatar state for the active Hermes profile.
- * Precedence in the renderer: per-mood own clip -> global own clip -> custom photo ->
- * selected five-mood preset -> built-in animated mascot.
  */
 data class ProfileAvatarState(
     val profileKey: String = DEFAULT_PROFILE_KEY,
-    val preset: AvatarPreset? = null,
+    val source: AvatarSource = AvatarSource.PRESET,
+    val preset: AvatarPreset = AvatarPreset.DEFAULT,
     val customBasePath: String? = null,
     val customBaseModified: Long = 0L,
     val ownClip: AvatarClip? = null,
     val ownPosterPath: String? = null,
     val ownMoodClips: Map<AgentMood, AvatarClip> = emptyMap(),
     val ownMoodPosterPaths: Map<AgentMood, String> = emptyMap(),
-    val preferBuiltIn: Boolean = false,
     val updatedAt: Long = 0L,
 ) {
-    val hasCustomOrPreset: Boolean get() = preset != null || customBasePath != null
-    val hasExportableFiles: Boolean get() = customBasePath != null || ownClip != null || ownMoodClips.isNotEmpty()
+    val hasCustomClips: Boolean get() = ownClip != null || ownMoodClips.isNotEmpty()
+    val hasExportableFiles: Boolean get() = customBasePath != null || hasCustomClips
 
     /** Resolves the own-clip for [mood], inheriting from its shared fallback mood before global [ownClip]. */
     fun resolveOwnMoodClip(mood: AgentMood): Pair<AvatarClip?, String?> {
@@ -167,7 +179,7 @@ object OwnClipRules {
 
 /**
  * Per-profile local avatar storage, OwnClip import/preview, gallery export,
- * global header size preference, and best-effort base-image sync with Hermes profiles.
+ * global header size preference, and non-blocking base-image sync with Hermes profiles.
  */
 interface AgentAvatarStore {
     val activeProfile: StateFlow<String>
@@ -180,16 +192,22 @@ interface AgentAvatarStore {
     /** Update the global header disc size preference. */
     fun setAvatarSize(size: AvatarSize)
 
-    /** Wear one of the bundled five-mood presets on the active profile and sync its base image to Hermes. */
+    /** Wear one of the bundled animated character packs immediately; syncs base image in background. */
     suspend fun selectPreset(preset: AvatarPreset, serverProfileName: String? = null)
 
-    /** Wear a custom photo from the gallery on the active profile and sync it to Hermes. */
+    /** Wear a custom photo from the gallery immediately; syncs to Hermes in background. */
     suspend fun adoptPhoto(uri: Uri, serverProfileName: String? = null): Result<Unit>
+
+    /** Switch active source to the user's saved custom clips (if any exist). */
+    suspend fun activateCustomClips()
+
+    /** Switch active source to the Hermes Pet spritesheet. */
+    suspend fun activateHermesPet()
 
     /** Inspect and stage a user video clip for preview (never touches active files until [adoptOwnClip]). */
     suspend fun importOwnClip(uri: Uri): OwnClipImportResult
 
-    /** Commit a staged clip globally ([mood] == null) or for a single [mood]. */
+    /** Commit a staged clip globally ([mood] == null) or for a single [mood] and activate custom clips. */
     suspend fun adoptOwnClip(pending: PendingOwnClip, mood: AgentMood? = null)
 
     /** Delete staged files when the preview sheet is dismissed. */
@@ -198,7 +216,7 @@ interface AgentAvatarStore {
     /** Remove the user's own clip globally ([mood] == null) or for a single [mood]. */
     suspend fun clearOwnClip(mood: AgentMood? = null)
 
-    /** Reset the active profile back to the built-in animated mascot (own clips survive unless cleared). */
+    /** Reset the active profile back to the default animated pack (Foxy). */
     suspend fun resetToDefault(serverProfileName: String? = null)
 
     /** Copy the active profile's custom picture and own clips to the phone's gallery via MediaStore. */

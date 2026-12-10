@@ -299,7 +299,6 @@ fun ChatScreen(
     val resolvedProfile = profilesState.profiles
         .firstOrNull { if (activeProfile == null) it.isDefault else it.name == activeProfile }
     val activeProfileTitle = resolvedProfile?.title
-    val activeProfileServerAvatar = (resolvedProfile?.name ?: activeProfile)?.let { profilesState.avatars[it] }
     val hasPendingInteractive = uiState.messages.any {
         it is ChatMessage.InteractiveRequest && !it.answered && !it.expired
     }
@@ -963,7 +962,6 @@ fun ChatScreen(
                                     mood = agentMood,
                                     discSize = avatarDiscDp,
                                     petSprite = activePet,
-                                    serverAvatarBytes = activeProfileServerAvatar,
                                     contentDescription = stringResource(R.string.avatar_studio_title),
                                     onClick = onNavigateToAvatarStudio,
                                 )

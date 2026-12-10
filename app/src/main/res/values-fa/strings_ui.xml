@@ -1586,13 +1586,7 @@
     <string name="avatar_mood_error">خطایی رخ داد</string>
     <string name="avatar_presets_title">انتخاب چهره</string>
     <string name="avatar_presets_body">شخصیت متحرک پیش‌فرض، یکی از پریست‌های ۵ حالته یا عکس دلخواهتان را انتخاب کنید. تصویر پایه با پروفایل فعال همگام می‌شود.</string>
-    <string name="avatar_preset_default_name">شخصیت پیش‌فرض</string>
     <string name="avatar_preset_animated_tag">متحرک</string>
-    <string name="avatar_preset_five_moods_tag">۵ حالته</string>
-    <string name="avatar_preset_moss_name">پیک خزه‌ای</string>
-    <string name="avatar_preset_tide_name">مخترع موج</string>
-    <string name="avatar_preset_dusk_name">پروانه گرگ‌ومیش</string>
-    <string name="avatar_preset_copper_name">بلوط مسی</string>
     <string name="avatar_choose_photo">انتخاب عکس از گالری</string>
     <string name="avatar_photo_failed">خواندن این تصویر ممکن نشد.</string>
     <string name="avatar_menu_export">ذخیره در گالری</string>
@@ -1644,6 +1638,7 @@
     <string name="avatar_hermes_pet_turn_off">خاموش کردن</string>
     <string name="avatar_custom_per_mood_title">کلیپ جدا برای هر حالت</string>
     <string name="avatar_custom_shared_with">مشترک با %1$s</string>
+    <string name="avatar_custom_use_saved">استفاده از کلیپ‌های ذخیره‌شده</string>
     <string name="avatar_preset_foxy_name">فاکسی</string>
     <string name="avatar_preset_robo_name">روبو</string>
     <string name="avatar_preset_sky_name">اسکای</string>

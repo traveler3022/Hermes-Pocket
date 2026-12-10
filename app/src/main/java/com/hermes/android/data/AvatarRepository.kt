@@ -19,6 +19,7 @@ import com.hermes.android.domain.avatar.AvatarClip
 import com.hermes.android.domain.avatar.AvatarExportResult
 import com.hermes.android.domain.avatar.AvatarPreset
 import com.hermes.android.domain.avatar.AvatarSize
+import com.hermes.android.domain.avatar.AvatarSource
 import com.hermes.android.domain.avatar.OwnClipImportResult
 import com.hermes.android.domain.avatar.OwnClipProbe
 import com.hermes.android.domain.avatar.OwnClipRefusal
@@ -27,10 +28,17 @@ import com.hermes.android.domain.avatar.PendingOwnClip
 import com.hermes.android.domain.avatar.ProfileAvatarState
 import com.hermes.android.domain.profiles.HermesProfiles
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import timber.log.Timber
@@ -47,12 +55,9 @@ import javax.inject.Singleton
 /**
  * Local per-profile avatar store backed by `filesDir/avatars/<profile>/`.
  *
- * Runtime coverage (Remote, Termux, Built-in Linux):
- * - Local files, presets, motion clips, OwnClip and AvatarSize work identically across all three
- *   runtimes because they live entirely on-device.
- * - Base-image sync calls [HermesProfiles.setAvatar] (`profiles.set_asset` in
- *   `tui_gateway/methods_profiles.py`) as best-effort so desktop and group views reflect the
- *   chosen face without blocking offline or single-runtime use.
+ * All local switches update disk + [state] immediately (<10ms) and push base-image sync
+ * (`profiles.set_asset` in `tui_gateway/methods_profiles.py`) on a cancellable background job
+ * so rapid switching never stalls on slow or offline gateways across Remote, Termux, or Built-in Linux.
  */
 @Singleton
 class AvatarRepository @Inject constructor(
@@ -62,6 +67,13 @@ class AvatarRepository @Inject constructor(
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val rootDir: File = File(context.filesDir, "avatars").apply { mkdirs() }
+    private val syncScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, err ->
+            Timber.d(err, "Avatar server sync skipped")
+        }
+    )
+    private val ioMutex = Mutex()
+    private var syncJob: Job? = null
 
     private val _activeProfile = MutableStateFlow(sanitizeKey(profiles.active.value))
     override val activeProfile: StateFlow<String> = _activeProfile.asStateFlow()
@@ -102,12 +114,13 @@ class AvatarRepository @Inject constructor(
     override suspend fun selectPreset(preset: AvatarPreset, serverProfileName: String?) {
         val key = _activeProfile.value
         withContext(Dispatchers.IO) {
-            val dir = profileDir(key)
-            baseFile(dir).delete()
-            writeMeta(dir, preset = preset)
-            publishState(key)
-            syncPresetToServer(preset, serverProfileName ?: key)
+            ioMutex.withLock {
+                val dir = profileDir(key)
+                writeMeta(dir, source = AvatarSource.PRESET, preset = preset)
+                publishState(key)
+            }
         }
+        launchBackgroundSync { syncPresetToServer(preset, serverProfileName ?: key) }
     }
 
     override suspend fun adoptPhoto(uri: Uri, serverProfileName: String?): Result<Unit> =
@@ -115,17 +128,46 @@ class AvatarRepository @Inject constructor(
             val key = _activeProfile.value
             runCatching {
                 val bitmap = decodeScaledBitmap(uri)
-                try {
-                    val dir = profileDir(key)
-                    writeBitmapAtomic(baseFile(dir), bitmap)
-                    writeMeta(dir, preset = null)
-                    publishState(key)
+                val file = try {
+                    ioMutex.withLock {
+                        val dir = profileDir(key)
+                        val target = baseFile(dir)
+                        writeBitmapAtomic(target, bitmap)
+                        writeMeta(dir, source = AvatarSource.PHOTO, preset = _state.value.preset)
+                        publishState(key)
+                        target
+                    }
                 } finally {
                     bitmap.recycle()
                 }
-                syncFileToServer(baseFile(profileDir(key)), serverProfileName ?: key)
+                launchBackgroundSync { syncFileToServer(file, serverProfileName ?: key) }
             }
         }
+
+    override suspend fun activateCustomClips() {
+        val key = _activeProfile.value
+        withContext(Dispatchers.IO) {
+            ioMutex.withLock {
+                val current = readProfileState(key)
+                if (!current.hasCustomClips) return@withLock
+                val dir = profileDir(key)
+                writeMeta(dir, source = AvatarSource.CUSTOM_CLIP, preset = current.preset)
+                publishState(key)
+            }
+        }
+    }
+
+    override suspend fun activateHermesPet() {
+        val key = _activeProfile.value
+        withContext(Dispatchers.IO) {
+            ioMutex.withLock {
+                val current = readProfileState(key)
+                val dir = profileDir(key)
+                writeMeta(dir, source = AvatarSource.HERMES_PET, preset = current.preset)
+                publishState(key)
+            }
+        }
+    }
 
     override suspend fun importOwnClip(uri: Uri): OwnClipImportResult =
         withContext(Dispatchers.IO) {
@@ -176,20 +218,23 @@ class AvatarRepository @Inject constructor(
     override suspend fun adoptOwnClip(pending: PendingOwnClip, mood: AgentMood?) {
         val key = _activeProfile.value
         withContext(Dispatchers.IO) {
-            val dir = profileDir(key)
-            val src = File(pending.filePath)
-            val target = if (mood == null) ownClipFile(dir) else ownMoodClipFile(dir, mood)
-            if (src.exists()) {
-                moveOrCopy(src, target)
+            ioMutex.withLock {
+                val dir = profileDir(key)
+                val src = File(pending.filePath)
+                val target = if (mood == null) ownClipFile(dir) else ownMoodClipFile(dir, mood)
+                if (src.exists()) {
+                    moveOrCopy(src, target)
+                }
+                val posterTarget = if (mood == null) ownPosterFile(dir) else ownMoodPosterFile(dir, mood)
+                val pendingPoster = pending.posterPath?.let(::File)
+                if (pendingPoster != null && pendingPoster.exists()) {
+                    moveOrCopy(pendingPoster, posterTarget)
+                } else {
+                    posterTarget.delete()
+                }
+                writeMeta(dir, source = AvatarSource.CUSTOM_CLIP, preset = _state.value.preset)
+                publishState(key)
             }
-            val posterTarget = if (mood == null) ownPosterFile(dir) else ownMoodPosterFile(dir, mood)
-            val pendingPoster = pending.posterPath?.let(::File)
-            if (pendingPoster != null && pendingPoster.exists()) {
-                moveOrCopy(pendingPoster, posterTarget)
-            } else {
-                posterTarget.delete()
-            }
-            publishState(key)
         }
     }
 
@@ -201,34 +246,40 @@ class AvatarRepository @Inject constructor(
     override suspend fun clearOwnClip(mood: AgentMood?) {
         val key = _activeProfile.value
         withContext(Dispatchers.IO) {
-            val dir = profileDir(key)
-            if (mood == null) {
-                ownClipFile(dir).delete()
-                ownPosterFile(dir).delete()
-                AgentMood.entries.forEach { m ->
-                    ownMoodClipFile(dir, m).delete()
-                    ownMoodPosterFile(dir, m).delete()
+            ioMutex.withLock {
+                val dir = profileDir(key)
+                if (mood == null) {
+                    ownClipFile(dir).delete()
+                    ownPosterFile(dir).delete()
+                    AgentMood.entries.forEach { m ->
+                        ownMoodClipFile(dir, m).delete()
+                        ownMoodPosterFile(dir, m).delete()
+                    }
+                } else {
+                    ownMoodClipFile(dir, mood).delete()
+                    ownMoodPosterFile(dir, mood).delete()
                 }
-            } else {
-                ownMoodClipFile(dir, mood).delete()
-                ownMoodPosterFile(dir, mood).delete()
+                cleanPendingFiles(dir)
+                val refreshed = readProfileState(key)
+                if (refreshed.source == AvatarSource.CUSTOM_CLIP && !refreshed.hasCustomClips) {
+                    writeMeta(dir, source = AvatarSource.PRESET, preset = refreshed.preset)
+                }
+                publishState(key)
             }
-            cleanPendingFiles(dir)
-            publishState(key)
         }
     }
 
     override suspend fun resetToDefault(serverProfileName: String?) {
         val key = _activeProfile.value
         withContext(Dispatchers.IO) {
-            val dir = profileDir(key)
-            baseFile(dir).delete()
-            writeMeta(dir, preset = null, preferBuiltIn = true)
-            publishState(key)
-            runCatching {
-                profiles.setAvatar(serverProfileName ?: key, null)
-            }.onFailure { Timber.d(it, "Profile avatar clear sync skipped") }
+            ioMutex.withLock {
+                val dir = profileDir(key)
+                baseFile(dir).delete()
+                writeMeta(dir, source = AvatarSource.PRESET, preset = AvatarPreset.DEFAULT)
+                publishState(key)
+            }
         }
+        launchBackgroundSync { syncPresetToServer(AvatarPreset.DEFAULT, serverProfileName ?: key) }
     }
 
     override suspend fun exportToGallery(): AvatarExportResult? =
@@ -251,6 +302,11 @@ class AvatarRepository @Inject constructor(
         }
 
     // ── Internal helpers ────────────────────────────────────────────────
+
+    private fun launchBackgroundSync(block: suspend () -> Unit) {
+        syncJob?.cancel()
+        syncJob = syncScope.launch { block() }
+    }
 
     private fun sanitizeKey(profileName: String?): String {
         val cleaned = profileName.orEmpty().trim().replace(Regex("[^a-zA-Z0-9._-]"), "_")
@@ -287,7 +343,7 @@ class AvatarRepository @Inject constructor(
             if (f.isFile) JSONObject(f.readText()) else null
         }.getOrNull()
         val preset = AvatarPreset.byId(meta?.optString("preset")?.takeIf { it.isNotBlank() })
-        val preferBuiltIn = meta?.optBoolean("prefer_built_in", false) == true
+            ?: AvatarPreset.DEFAULT
         val base = baseFile(dir).takeIf { it.isFile && it.length() > 0L }
         val own = ownClipFile(dir).takeIf { it.isFile && it.length() > 0L }
             ?.let { AvatarClip(it.path, it.lastModified()) }
@@ -310,26 +366,39 @@ class AvatarRepository @Inject constructor(
                 }
             }
         }
+        val savedSource = AvatarSource.byId(meta?.optString("source")?.takeIf { it.isNotBlank() })
+        val resolvedSource = when (savedSource) {
+            AvatarSource.PHOTO -> if (base != null) AvatarSource.PHOTO else AvatarSource.PRESET
+            AvatarSource.CUSTOM_CLIP -> if (own != null || moodClips.isNotEmpty()) AvatarSource.CUSTOM_CLIP else AvatarSource.PRESET
+            AvatarSource.HERMES_PET -> AvatarSource.HERMES_PET
+            AvatarSource.PRESET -> AvatarSource.PRESET
+            null -> when {
+                own != null || moodClips.isNotEmpty() -> AvatarSource.CUSTOM_CLIP
+                base != null -> AvatarSource.PHOTO
+                else -> AvatarSource.PRESET
+            }
+        }
         return ProfileAvatarState(
             profileKey = key,
-            preset = if (base == null) preset else null,
+            source = resolvedSource,
+            preset = preset,
             customBasePath = base?.path,
             customBaseModified = base?.lastModified() ?: 0L,
             ownClip = own,
             ownPosterPath = ownPoster,
             ownMoodClips = moodClips,
             ownMoodPosterPaths = moodPosters,
-            preferBuiltIn = preferBuiltIn,
             updatedAt = System.currentTimeMillis(),
         )
     }
 
-    private fun writeMeta(dir: File, preset: AvatarPreset?, preferBuiltIn: Boolean = false) {
+    private fun writeMeta(dir: File, source: AvatarSource, preset: AvatarPreset) {
         val json = JSONObject().apply {
-            if (preset != null) put("preset", preset.id)
-            if (preferBuiltIn) put("prefer_built_in", true)
+            put("source", source.id)
+            put("preset", preset.id)
             put("updated", System.currentTimeMillis())
         }
+        dir.mkdirs()
         val tmp = File(dir, "meta.json.tmp")
         tmp.writeText(json.toString())
         moveOrCopy(tmp, metaFile(dir))
@@ -389,10 +458,6 @@ class AvatarRepository @Inject constructor(
             AvatarPreset.FOXY -> R.drawable.avatar_foxy_idle
             AvatarPreset.ROBO -> R.drawable.avatar_robo_idle
             AvatarPreset.SKY -> R.drawable.avatar_sky_idle
-            AvatarPreset.MOSS_COURIER -> R.drawable.avatar_preset_moss_courier_idle
-            AvatarPreset.TIDE_TINKER -> R.drawable.avatar_preset_tide_tinker_idle
-            AvatarPreset.DUSK_MOTH -> R.drawable.avatar_preset_dusk_moth_idle
-            AvatarPreset.COPPER_ACORN -> R.drawable.avatar_preset_copper_acorn_idle
         }
         val tmp = File(context.cacheDir, "avatar-sync-${preset.id}.png")
         runCatching {
