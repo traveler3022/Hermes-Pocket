@@ -34,6 +34,10 @@ object GatewayMethods {
     const val SESSION_RESUME = "session.resume"
     const val SESSION_DELETE = "session.delete"
     const val SESSION_ARCHIVE = "session.archive"
+    const val SESSION_MUTATE = "session.mutate"
+    const val SESSION_DETACH = "session.detach"
+    const val SESSION_STATS = "session.stats"
+    const val CLARIFY_RESPOND = "clarify.respond"
     const val VAULT_LIST = "vault.list"
     const val VAULT_SOURCES = "vault.sources"
     const val VAULT_SOURCE_SET = "vault.source.set"
@@ -184,6 +188,18 @@ object GatewayMethods {
     // Task Desk: delegation control
     const val DELEGATION_STATUS = "delegation.status"
     const val DELEGATION_PAUSE = "delegation.pause"
+
+    // Animated companion / pet spritesheet surface (tui_gateway/methods_session.py).
+    const val PET_INFO = "pet.info"
+    const val PET_GALLERY = "pet.gallery"
+    const val PET_THUMB = "pet.thumb"
+    const val PET_SELECT = "pet.select"
+    const val PET_DISABLE = "pet.disable"
+    const val PET_REMOVE = "pet.remove"
+    const val PET_GENERATE_STATUS = "pet.generate.status"
+    const val PET_GENERATE = "pet.generate"
+    const val PET_HATCH = "pet.hatch"
+    const val PET_CANCEL = "pet.cancel"
 
     // Chat completion. session.save (server-side JSON dump) and toolsets.list/
     // tools.show (near-duplicates of the already-wired tools.list) evaluated
