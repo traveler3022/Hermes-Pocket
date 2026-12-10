@@ -1601,4 +1601,13 @@
     <string name="avatar_hermes_gallery_refresh">ギャラリーを更新</string>
     <string name="avatar_hermes_gallery_loading">読み込み中…</string>
     <string name="avatar_hermes_gallery_empty">インストール済みの相棒はまだありません。</string>
+    <string name="avatar_tab_auto">自動</string>
+    <string name="avatar_tab_hermes_pet">Hermes ペット</string>
+    <string name="avatar_tab_custom">手動</string>
+    <string name="avatar_mood_waking">起動中</string>
+    <string name="avatar_mood_connecting">接続中</string>
+    <string name="avatar_mood_making">作成中</string>
+    <string name="avatar_hermes_pet_turn_off">オフにする</string>
+    <string name="avatar_custom_per_mood_title">状態ごとのループクリップ</string>
+    <string name="avatar_custom_shared_with">%1$s と共有</string>
 </resources>

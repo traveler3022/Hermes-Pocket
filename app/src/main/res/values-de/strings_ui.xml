@@ -1602,4 +1602,13 @@
     <string name="avatar_hermes_gallery_refresh">Galerie aktualisieren</string>
     <string name="avatar_hermes_gallery_loading">Galerie wird geladen…</string>
     <string name="avatar_hermes_gallery_empty">Noch keine Hermes-Begleiter installiert.</string>
+    <string name="avatar_tab_auto">Auto</string>
+    <string name="avatar_tab_hermes_pet">Hermes Pet</string>
+    <string name="avatar_tab_custom">Manuell</string>
+    <string name="avatar_mood_waking">Wacht auf</string>
+    <string name="avatar_mood_connecting">Verbindet</string>
+    <string name="avatar_mood_making">Erstellt etwas</string>
+    <string name="avatar_hermes_pet_turn_off">Ausschalten</string>
+    <string name="avatar_custom_per_mood_title">Loop-Clips pro Stimmung</string>
+    <string name="avatar_custom_shared_with">Geteilt mit %1$s</string>
 </resources>

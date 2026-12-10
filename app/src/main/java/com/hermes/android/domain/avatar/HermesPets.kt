@@ -131,8 +131,8 @@ object PetSpriteLayout {
     )
 
     fun stateKeyFor(mood: AgentMood): String = when (mood) {
-        AgentMood.IDLE -> "idle"
-        AgentMood.WORKING -> "run"
+        AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> "idle"
+        AgentMood.WORKING, AgentMood.MAKING -> "run"
         AgentMood.WAITING -> "waiting"
         AgentMood.HAPPY -> "wave"
         AgentMood.ERROR -> "failed"

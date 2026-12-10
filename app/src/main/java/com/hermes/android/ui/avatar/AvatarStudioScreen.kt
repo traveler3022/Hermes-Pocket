@@ -35,12 +35,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,12 +78,19 @@ import com.hermes.android.ui.viewmodel.AvatarViewModel
 import com.hermes.android.ui.viewmodel.ProfilesViewModel
 import kotlinx.coroutines.delay
 
+private enum class AvatarStudioTab {
+    AUTO,
+    HERMES_PET,
+    CUSTOM,
+}
+
 /**
- * Avatar studio page opened by tapping the header avatar or from Settings -> Appearance.
- * Shows the live 5-mood preview, bundled animated mascot & 5-mood presets, gallery photo
- * picker, user video clip (global or per mood), header disc size, and gallery export.
+ * Clean 3-tab Avatar Studio:
+ *  1) Auto — bundled faces, gallery photo, AI auto-generation from photo/prompt, header size.
+ *  2) Hermes Pet — dedicated gallery of Hermes server animated companions (`pet.*`).
+ *  3) Custom — manual global or per-mood looping clips across all 7+1 states with shared fallback.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AvatarStudioScreen(
     onNavigateBack: () -> Unit,
@@ -95,12 +107,12 @@ fun AvatarStudioScreen(
     val genState by viewModel.gen.collectAsStateWithLifecycle()
     val avatarSize by viewModel.avatarSize.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val profilesState by profilesViewModel.uiState.collectAsStateWithLifecycle()
+    val activeProfile by profilesViewModel.active.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         viewModel.loadHermesPets()
     }
-    val profilesState by profilesViewModel.uiState.collectAsStateWithLifecycle()
-    val activeProfile by profilesViewModel.active.collectAsStateWithLifecycle()
 
     val resolvedProfile = profilesState.profiles.firstOrNull {
         if (activeProfile == null) it.isDefault else it.name == activeProfile
@@ -109,6 +121,7 @@ fun AvatarStudioScreen(
     val serverProfileName = resolvedProfile?.name ?: activeProfile
     val serverAvatarBytes = serverProfileName?.let { profilesState.avatars[it] }
 
+    var selectedTab by rememberSaveable { mutableStateOf(AvatarStudioTab.AUTO) }
     var menuExpanded by remember { mutableStateOf(false) }
     var previewMood by remember { mutableStateOf(AgentMood.IDLE) }
 
@@ -155,12 +168,14 @@ fun AvatarStudioScreen(
         }
     }
 
-    // Cycle preview across all 5 moods so the user sees every pose and motion live.
-    LaunchedEffect(avatarState.updatedAt) {
+    // Cycle preview across the core moods so the user sees every pose and clip live.
+    LaunchedEffect(avatarState.updatedAt, activePet?.slug) {
         previewMood = AgentMood.IDLE
         val order = listOf(
             AgentMood.IDLE,
+            AgentMood.WAKING,
             AgentMood.WORKING,
+            AgentMood.MAKING,
             AgentMood.WAITING,
             AgentMood.HAPPY,
             AgentMood.ERROR,
@@ -189,31 +204,6 @@ fun AvatarStudioScreen(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.avatar_choose_photo)) },
-                        onClick = {
-                            menuExpanded = false
-                            photoPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.avatar_own_clip_menu)) },
-                        onClick = {
-                            menuExpanded = false
-                            clipChooser.choose()
-                        },
-                    )
-                    if (avatarState.ownClip != null) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.avatar_own_clip_default)) },
-                            onClick = {
-                                menuExpanded = false
-                                viewModel.clearOwnClip()
-                            },
-                        )
-                    }
                     if (avatarState.hasExportableFiles) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.avatar_menu_export)) },
@@ -221,6 +211,15 @@ fun AvatarStudioScreen(
                             onClick = {
                                 menuExpanded = false
                                 viewModel.exportToGallery()
+                            },
+                        )
+                    }
+                    if (avatarState.ownClip != null || avatarState.ownMoodClips.isNotEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.avatar_own_clip_default)) },
+                            onClick = {
+                                menuExpanded = false
+                                viewModel.clearOwnClip()
                             },
                         )
                     }
@@ -248,7 +247,7 @@ fun AvatarStudioScreen(
                 .padding(padding),
             contentPadding = PaddingValues(bottom = 32.dp),
         ) {
-            // 1. Live 5-mood preview disc
+            // Live preview disc
             item(key = "preview") {
                 Column(
                     modifier = Modifier
@@ -257,9 +256,9 @@ fun AvatarStudioScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val pop = remember { Animatable(1f) }
-                    LaunchedEffect(avatarState.updatedAt) {
+                    LaunchedEffect(avatarState.updatedAt, activePet?.slug) {
                         if (avatarState.updatedAt > 0L) {
-                            pop.snapTo(0.82f)
+                            pop.snapTo(0.84f)
                             pop.animateTo(
                                 1f,
                                 spring(
@@ -277,14 +276,14 @@ fun AvatarStudioScreen(
                         serverAvatarBytes = serverAvatarBytes,
                         modifier = Modifier.scale(pop.value),
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                     Text(
                         text = profileTitle,
-                        fontSize = 20.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = stringResource(previewMood.labelRes()),
                         fontSize = 13.sp,
@@ -293,222 +292,296 @@ fun AvatarStudioScreen(
                 }
             }
 
-            // 2. Built-in animated mascot + 4 bundled five-mood presets
-            item(key = "presets") {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    Text(
-                        text = stringResource(R.string.avatar_presets_title),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
+            // 3 nested mode tabs: Auto | Hermes Pet | Custom
+            item(key = "tabs") {
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                ) {
+                    val tabs = listOf(
+                        AvatarStudioTab.AUTO to R.string.avatar_tab_auto,
+                        AvatarStudioTab.HERMES_PET to R.string.avatar_tab_hermes_pet,
+                        AvatarStudioTab.CUSTOM to R.string.avatar_tab_custom,
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.avatar_presets_body),
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    val isDefaultSelected = activePet == null && !avatarState.hasCustomOrPreset && (avatarState.preferBuiltIn || serverAvatarBytes == null)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        item(key = "default-mascot") {
-                            PresetCard(
-                                title = stringResource(R.string.avatar_preset_default_name),
-                                subtitle = stringResource(R.string.avatar_preset_animated_tag),
-                                drawableRes = R.drawable.avatar_default_idle,
-                                selected = isDefaultSelected,
-                                onClick = { viewModel.resetToDefault(serverProfileName) },
-                            )
-                        }
-                        items(AvatarPreset.entries, key = { it.id }) { preset ->
-                            PresetCard(
-                                title = stringResource(preset.nameRes()),
-                                subtitle = stringResource(R.string.avatar_preset_five_moods_tag),
-                                drawableRes = preset.drawableFor(AgentMood.IDLE),
-                                selected = activePet == null && avatarState.preset == preset && avatarState.customBasePath == null,
-                                onClick = { viewModel.selectPreset(preset, serverProfileName) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    OutlinedButton(
-                        onClick = {
-                            photoPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth().height(46.dp),
-                        shape = CircleShape,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PhotoCamera,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.avatar_choose_photo),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-            }
-
-            // 2b. Hermes native animated companion generator + Petdex gallery (`pet.*`)
-            item(key = "hermes-pets") {
-                HermesPetStudioSection(
-                    activePet = activePet,
-                    gallery = petGallery,
-                    galleryLoading = galleryLoading,
-                    thumbs = petThumbs,
-                    genStatus = genStatus,
-                    gen = genState,
-                    previewMood = previewMood,
-                    busy = busy,
-                    onRefreshGallery = { viewModel.loadHermesPets(force = true) },
-                    onLoadThumb = viewModel::loadPetThumb,
-                    onSelectPet = viewModel::selectHermesPet,
-                    onPromptChange = viewModel::setGenPrompt,
-                    onPetNameChange = viewModel::setGenPetName,
-                    onReferencePicked = viewModel::setReferenceImage,
-                    onProviderSelect = viewModel::setGenProvider,
-                    onGenerateDrafts = viewModel::startGenerateDrafts,
-                    onSelectDraft = viewModel::selectDraft,
-                    onHatch = viewModel::startHatch,
-                    onAdoptHatched = viewModel::adoptHatched,
-                    onDiscardHatched = viewModel::discardHatched,
-                    onCancelGen = viewModel::cancelGeneration,
-                )
-            }
-
-            // 3. Header disc size selector (exact 5 sizes)
-            item(key = "size") {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    HorizontalDivider()
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = stringResource(R.string.avatar_size_title),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        AvatarSize.entries.forEach { option ->
-                            FilterChip(
-                                selected = avatarSize == option,
-                                onClick = { viewModel.setAvatarSize(option) },
-                                label = { Text(stringResource(option.labelRes()), maxLines = 1) },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 4. Own clip (global or per mood)
-            item(key = "own-clip") {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    HorizontalDivider()
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = stringResource(R.string.avatar_own_clip_title),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(
-                            if (avatarState.ownClip != null) R.string.avatar_own_clip_on
-                            else R.string.avatar_own_clip_body
-                        ),
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Button(
-                            onClick = { clipChooser.choose() },
-                            modifier = Modifier.weight(1f).height(44.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                            ),
+                    tabs.forEachIndexed { index, (tab, labelRes) ->
+                        SegmentedButton(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
+                            icon = {},
                         ) {
                             Text(
-                                text = stringResource(
-                                    if (avatarState.ownClip != null) R.string.avatar_own_clip_replace
-                                    else R.string.avatar_own_clip_choose
-                                ),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
+                                text = stringResource(labelRes),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 13.sp,
                             )
                         }
-                        if (avatarState.ownClip != null) {
-                            Button(
-                                onClick = { viewModel.clearOwnClip() },
-                                modifier = Modifier.weight(1f).height(44.dp),
+                    }
+                }
+            }
+
+            when (selectedTab) {
+                AvatarStudioTab.AUTO -> {
+                    item(key = "tab-auto-presets") {
+                        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                            Text(
+                                text = stringResource(R.string.avatar_presets_title),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.avatar_presets_body),
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            val isDefaultSelected = activePet == null &&
+                                !avatarState.hasCustomOrPreset &&
+                                (avatarState.preferBuiltIn || serverAvatarBytes == null)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                item(key = "default-mascot") {
+                                    PresetCard(
+                                        title = stringResource(R.string.avatar_preset_default_name),
+                                        subtitle = stringResource(R.string.avatar_preset_animated_tag),
+                                        drawableRes = R.drawable.avatar_default_idle,
+                                        selected = isDefaultSelected,
+                                        onClick = { viewModel.resetToDefault(serverProfileName) },
+                                    )
+                                }
+                                items(AvatarPreset.entries, key = { it.id }) { preset ->
+                                    PresetCard(
+                                        title = stringResource(preset.nameRes()),
+                                        subtitle = stringResource(R.string.avatar_preset_five_moods_tag),
+                                        drawableRes = preset.drawableFor(AgentMood.IDLE),
+                                        selected = activePet == null &&
+                                            avatarState.preset == preset &&
+                                            avatarState.customBasePath == null,
+                                        onClick = { viewModel.selectPreset(preset, serverProfileName) },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    photoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth().height(46.dp),
                                 shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                ),
                             ) {
+                                Icon(
+                                    imageVector = Icons.Default.PhotoCamera,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = stringResource(R.string.avatar_own_clip_default),
+                                    text = stringResource(R.string.avatar_choose_photo),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
                                 )
                             }
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
-                    AgentMood.entries.forEach { state ->
-                        val hasMoodClip = avatarState.ownMoodClips.containsKey(state)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+
+                    item(key = "tab-auto-gen") {
+                        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                            HorizontalDivider()
+                            Spacer(Modifier.height(14.dp))
+                            HermesAutoGeneratorSection(
+                                genStatus = genStatus,
+                                gen = genState,
+                                previewMood = previewMood,
+                                busy = busy,
+                                onPromptChange = viewModel::setGenPrompt,
+                                onPetNameChange = viewModel::setGenPetName,
+                                onReferencePicked = viewModel::setReferenceImage,
+                                onProviderSelect = viewModel::setGenProvider,
+                                onGenerateDrafts = viewModel::startGenerateDrafts,
+                                onSelectDraft = viewModel::selectDraft,
+                                onHatch = viewModel::startHatch,
+                                onAdoptHatched = viewModel::adoptHatched,
+                                onDiscardHatched = viewModel::discardHatched,
+                                onCancelGen = viewModel::cancelGeneration,
+                            )
+                        }
+                    }
+
+                    item(key = "tab-auto-size") {
+                        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                            HorizontalDivider()
+                            Spacer(Modifier.height(14.dp))
                             Text(
-                                text = stringResource(state.labelRes()),
-                                modifier = Modifier.weight(1f),
-                                fontSize = 14.sp,
+                                text = stringResource(R.string.avatar_size_title),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                            TextButton(onClick = { clipChooser.choose(state) }) {
-                                Text(
-                                    stringResource(
-                                        if (hasMoodClip) R.string.avatar_own_clip_replace
-                                        else R.string.avatar_own_clip_choose
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                AvatarSize.entries.forEach { option ->
+                                    FilterChip(
+                                        selected = avatarSize == option,
+                                        onClick = { viewModel.setAvatarSize(option) },
+                                        label = { Text(stringResource(option.labelRes()), maxLines = 1) },
                                     )
-                                )
-                            }
-                            if (hasMoodClip) {
-                                TextButton(onClick = { viewModel.clearOwnClip(state) }) {
-                                    Text(stringResource(R.string.avatar_own_clip_mood_remove))
                                 }
                             }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.avatar_own_clip_local),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                }
+
+                AvatarStudioTab.HERMES_PET -> {
+                    item(key = "tab-hermes-pet") {
+                        Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                            HermesPetGallerySection(
+                                activePet = activePet,
+                                gallery = petGallery,
+                                galleryLoading = galleryLoading,
+                                thumbs = petThumbs,
+                                busy = busy,
+                                onRefreshGallery = { viewModel.loadHermesPets(force = true) },
+                                onLoadThumb = viewModel::loadPetThumb,
+                                onSelectPet = viewModel::selectHermesPet,
+                                onDisablePet = { viewModel.resetToDefault(serverProfileName) },
+                            )
+                        }
+                    }
+                }
+
+                AvatarStudioTab.CUSTOM -> {
+                    item(key = "tab-custom-clip") {
+                        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                            Text(
+                                text = stringResource(R.string.avatar_own_clip_title),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(
+                                    if (avatarState.ownClip != null) R.string.avatar_own_clip_on
+                                    else R.string.avatar_own_clip_body
+                                ),
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Button(
+                                    onClick = { clipChooser.choose() },
+                                    modifier = Modifier.weight(1f).height(44.dp),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            if (avatarState.ownClip != null) R.string.avatar_own_clip_replace
+                                            else R.string.avatar_own_clip_choose
+                                        ),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                                if (avatarState.ownClip != null) {
+                                    Button(
+                                        onClick = { viewModel.clearOwnClip() },
+                                        modifier = Modifier.weight(1f).height(44.dp),
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.avatar_own_clip_default),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(14.dp))
+                            HorizontalDivider()
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = stringResource(R.string.avatar_custom_per_mood_title),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            AgentMood.entries.forEach { mood ->
+                                val hasOwn = avatarState.ownMoodClips.containsKey(mood)
+                                val fallback = mood.sharedClipFallback
+                                val sharesFallback = !hasOwn && fallback != null && avatarState.ownMoodClips.containsKey(fallback)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(mood.labelRes()),
+                                            fontSize = 14.sp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        if (sharesFallback && fallback != null) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.avatar_custom_shared_with,
+                                                    stringResource(fallback.labelRes()),
+                                                ),
+                                                fontSize = 11.5.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    TextButton(onClick = { clipChooser.choose(mood) }) {
+                                        Text(
+                                            stringResource(
+                                                if (hasOwn) R.string.avatar_own_clip_replace
+                                                else R.string.avatar_own_clip_choose
+                                            )
+                                        )
+                                    }
+                                    if (hasOwn) {
+                                        TextButton(onClick = { viewModel.clearOwnClip(mood) }) {
+                                            Text(stringResource(R.string.avatar_own_clip_mood_remove))
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(R.string.avatar_own_clip_local),
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
         }

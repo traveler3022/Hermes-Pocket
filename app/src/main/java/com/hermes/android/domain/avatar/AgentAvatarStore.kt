@@ -5,15 +5,27 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The agent's live mood, driving both the header disc and the studio preview.
- * Each mood maps to its own still picture and (for the four sustained states)
- * a short looping motion clip when present.
+ * Supports the full 7 active states plus error, with smart shared-clip fallback
+ * (connecting/waking -> idle; making/waiting -> working) when a state has no
+ * dedicated clip of its own.
  */
 enum class AgentMood {
     IDLE,
+    WAKING,
+    CONNECTING,
     WORKING,
+    MAKING,
     WAITING,
     HAPPY,
-    ERROR,
+    ERROR;
+
+    /** Shared clip fallback mood when this state has no dedicated custom clip. */
+    val sharedClipFallback: AgentMood?
+        get() = when (this) {
+            WAKING, CONNECTING -> IDLE
+            MAKING, WAITING -> WORKING
+            else -> null
+        }
 }
 
 /**
@@ -76,6 +88,16 @@ data class ProfileAvatarState(
 ) {
     val hasCustomOrPreset: Boolean get() = preset != null || customBasePath != null
     val hasExportableFiles: Boolean get() = customBasePath != null || ownClip != null || ownMoodClips.isNotEmpty()
+
+    /** Resolves the own-clip for [mood], inheriting from its shared fallback mood before global [ownClip]. */
+    fun resolveOwnMoodClip(mood: AgentMood): Pair<AvatarClip?, String?> {
+        ownMoodClips[mood]?.let { return it to ownMoodPosterPaths[mood] }
+        val fallback = mood.sharedClipFallback
+        if (fallback != null) {
+            ownMoodClips[fallback]?.let { return it to ownMoodPosterPaths[fallback] }
+        }
+        return null to null
+    }
 
     companion object {
         const val DEFAULT_PROFILE_KEY = "default"

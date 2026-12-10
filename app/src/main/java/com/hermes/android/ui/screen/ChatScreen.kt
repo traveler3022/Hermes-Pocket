@@ -303,6 +303,19 @@ fun ChatScreen(
     val hasPendingInteractive = uiState.messages.any {
         it is ChatMessage.InteractiveRequest && !it.answered && !it.expired
     }
+    val hasRunningSubagent = uiState.messages.any {
+        it is ChatMessage.SubagentCard && !it.isComplete
+    }
+    val isMakingToolRunning = uiState.messages.any { msg ->
+        msg is ChatMessage.ToolCall && msg.isRunning && (
+            msg.toolName.contains("write", ignoreCase = true) ||
+                msg.toolName.contains("edit", ignoreCase = true) ||
+                msg.toolName.contains("patch", ignoreCase = true) ||
+                msg.toolName.contains("image", ignoreCase = true) ||
+                msg.toolName.contains("create", ignoreCase = true) ||
+                msg.toolName.contains("terminal", ignoreCase = true)
+            )
+    }
 
     // Feature #4: Detect if user has scrolled away from bottom
     val showScrollToBottom by remember {
@@ -886,9 +899,15 @@ fun ChatScreen(
                     // pill dead-center between them (collapses back to the compact status
                     // indicator when avatar size is set to Hidden).
                     val avatarDiscDp = avatarSize.discDp?.dp
+                    val isConnectingNow = uiState.connectionState == ChatConnectionState.Connecting ||
+                        uiState.connectionState == ChatConnectionState.Reconnecting
+                    val isWakingNow = isConnectingNow && uiState.connectingSince > 0L && uiState.messages.isEmpty()
                     val agentMood = com.hermes.android.ui.avatar.rememberAgentMood(
                         isWorking = uiState.isSending || agentActivity != null,
-                        isWaiting = uiState.pendingApproval != null || hasPendingInteractive,
+                        isMaking = uiState.isSending && isMakingToolRunning,
+                        isWaiting = uiState.pendingApproval != null || hasPendingInteractive || hasRunningSubagent,
+                        isWaking = isWakingNow,
+                        isConnecting = isConnectingNow,
                         hasError = uiState.errorEvent != null || uiState.connectionState == ChatConnectionState.Failed,
                     )
                     Box(
@@ -907,16 +926,31 @@ fun ChatScreen(
                         }
                         if (avatarDiscDp != null) {
                             val pillStatus = when {
+                                uiState.connectionState == ChatConnectionState.Failed ->
+                                    stringResource(R.string.connection_error)
+                                uiState.connectionState == ChatConnectionState.Disconnected ->
+                                    stringResource(R.string.tap_to_connect)
+                                agentMood == com.hermes.android.domain.avatar.AgentMood.WAKING ->
+                                    stringResource(R.string.avatar_mood_waking)
+                                agentMood == com.hermes.android.domain.avatar.AgentMood.CONNECTING ->
+                                    stringResource(R.string.avatar_mood_connecting)
                                 agentMood == com.hermes.android.domain.avatar.AgentMood.WAITING ->
                                     stringResource(R.string.avatar_mood_waiting)
+                                agentMood == com.hermes.android.domain.avatar.AgentMood.MAKING ->
+                                    uiState.thinkingStatus.ifBlank { stringResource(R.string.avatar_mood_making) }
                                 uiState.isSending ->
                                     uiState.thinkingStatus.ifBlank { stringResource(R.string.avatar_mood_working) }
                                 else -> null
                             }
-                            val pillStatusColor = if (agentMood == com.hermes.android.domain.avatar.AgentMood.WAITING) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                            val pillStatusColor = when {
+                                uiState.connectionState == ChatConnectionState.Failed ->
+                                    MaterialTheme.colorScheme.error
+                                agentMood == com.hermes.android.domain.avatar.AgentMood.WAITING ||
+                                    agentMood == com.hermes.android.domain.avatar.AgentMood.WAKING ||
+                                    agentMood == com.hermes.android.domain.avatar.AgentMood.CONNECTING ->
+                                    MaterialTheme.colorScheme.primary
+                                else ->
+                                    MaterialTheme.colorScheme.onSurfaceVariant
                             }
                             Column(
                                 modifier = Modifier
@@ -946,15 +980,6 @@ fun ChatScreen(
                                         }
                                     },
                                 )
-                                if (uiState.connectionState != ChatConnectionState.Connected) {
-                                    Box(Modifier.clickable { onNavigateToRuntime() }) {
-                                        ConnectionIndicator(
-                                            state = uiState.connectionState,
-                                            connectingSince = uiState.connectingSince,
-                                            bootEstimateMs = uiState.bootEstimateMs,
-                                        )
-                                    }
-                                }
                             }
                         } else {
                             Box(

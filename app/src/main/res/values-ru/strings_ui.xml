@@ -1603,4 +1603,13 @@
     <string name="avatar_hermes_gallery_refresh">Обновить галерею</string>
     <string name="avatar_hermes_gallery_loading">Загрузка галереи…</string>
     <string name="avatar_hermes_gallery_empty">Спутники Hermes пока не установлены.</string>
+    <string name="avatar_tab_auto">Авто</string>
+    <string name="avatar_tab_hermes_pet">Питомец Hermes</string>
+    <string name="avatar_tab_custom">Вручную</string>
+    <string name="avatar_mood_waking">Просыпается</string>
+    <string name="avatar_mood_connecting">Подключается</string>
+    <string name="avatar_mood_making">Создаёт</string>
+    <string name="avatar_hermes_pet_turn_off">Отключить</string>
+    <string name="avatar_custom_per_mood_title">Клипы для каждого состояния</string>
+    <string name="avatar_custom_shared_with">Общий с «%1$s»</string>
 </resources>

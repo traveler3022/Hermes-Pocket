@@ -1655,4 +1655,13 @@
     <string name="avatar_hermes_gallery_refresh">Refresh gallery</string>
     <string name="avatar_hermes_gallery_loading">Loading companions…</string>
     <string name="avatar_hermes_gallery_empty">No Hermes companions installed yet.</string>
+    <string name="avatar_tab_auto">Auto</string>
+    <string name="avatar_tab_hermes_pet">Hermes Pet</string>
+    <string name="avatar_tab_custom">Custom</string>
+    <string name="avatar_mood_waking">Waking up</string>
+    <string name="avatar_mood_connecting">Connecting</string>
+    <string name="avatar_mood_making">Making something</string>
+    <string name="avatar_hermes_pet_turn_off">Turn off</string>
+    <string name="avatar_custom_per_mood_title">Per-mood looping clips</string>
+    <string name="avatar_custom_shared_with">Shared with %1$s</string>
 </resources>

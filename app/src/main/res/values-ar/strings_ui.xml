@@ -1604,4 +1604,13 @@
     <string name="avatar_hermes_gallery_refresh">تحديث المعرض</string>
     <string name="avatar_hermes_gallery_loading">جارٍ تحميل المعرض…</string>
     <string name="avatar_hermes_gallery_empty">لا يوجد رفاق متحركون مثبتون بعد.</string>
+    <string name="avatar_tab_auto">تلقائي</string>
+    <string name="avatar_tab_hermes_pet">رفيق هرمس</string>
+    <string name="avatar_tab_custom">يدوي</string>
+    <string name="avatar_mood_waking">يستيقظ</string>
+    <string name="avatar_mood_connecting">جارٍ الاتصال</string>
+    <string name="avatar_mood_making">يصنع شيئاً</string>
+    <string name="avatar_hermes_pet_turn_off">إيقاف</string>
+    <string name="avatar_custom_per_mood_title">مقاطع مخصصة لكل حالة</string>
+    <string name="avatar_custom_shared_with">مشترك مع %1$s</string>
 </resources>

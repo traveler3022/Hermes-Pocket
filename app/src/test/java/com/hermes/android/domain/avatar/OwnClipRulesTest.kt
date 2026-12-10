@@ -80,4 +80,29 @@ class OwnClipRulesTest {
         // Empty failed row (0 frames) falls back cleanly to idle instead of blank flash.
         assertEquals(0 to 4, PetSpriteLayout.resolveRowAndFrames(AgentMood.ERROR, rows, 6, byState, byRow))
     }
+
+    @Test
+    fun sharedMoodClipFallbackInheritsIdleAndWorking() {
+        val idleClip = AvatarClip("/tmp/idle.mp4", 1L)
+        val workingClip = AvatarClip("/tmp/working.mp4", 2L)
+        val waitingClip = AvatarClip("/tmp/waiting.mp4", 3L)
+        val state = ProfileAvatarState(
+            ownMoodClips = mapOf(
+                AgentMood.IDLE to idleClip,
+                AgentMood.WORKING to workingClip,
+                AgentMood.WAITING to waitingClip,
+            ),
+            ownMoodPosterPaths = mapOf(
+                AgentMood.IDLE to "/tmp/idle.png",
+                AgentMood.WORKING to "/tmp/working.png",
+                AgentMood.WAITING to "/tmp/waiting.png",
+            ),
+        )
+        assertEquals(idleClip to "/tmp/idle.png", state.resolveOwnMoodClip(AgentMood.CONNECTING))
+        assertEquals(idleClip to "/tmp/idle.png", state.resolveOwnMoodClip(AgentMood.WAKING))
+        assertEquals(workingClip to "/tmp/working.png", state.resolveOwnMoodClip(AgentMood.MAKING))
+        // Explicit per-mood clip overrides the shared fallback.
+        assertEquals(waitingClip to "/tmp/waiting.png", state.resolveOwnMoodClip(AgentMood.WAITING))
+        assertEquals(null to null, state.resolveOwnMoodClip(AgentMood.HAPPY))
+    }
 }

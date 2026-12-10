@@ -90,8 +90,8 @@ val AVATAR_PILL_OVERLAP: Dp = 10.dp
 
 @DrawableRes
 fun AgentMood.defaultDrawable(): Int = when (this) {
-    AgentMood.IDLE -> R.drawable.avatar_default_idle
-    AgentMood.WORKING -> R.drawable.avatar_default_working
+    AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.drawable.avatar_default_idle
+    AgentMood.WORKING, AgentMood.MAKING -> R.drawable.avatar_default_working
     AgentMood.WAITING -> R.drawable.avatar_default_waiting
     AgentMood.HAPPY -> R.drawable.avatar_default_happy
     AgentMood.ERROR -> R.drawable.avatar_default_error
@@ -99,8 +99,8 @@ fun AgentMood.defaultDrawable(): Int = when (this) {
 
 @RawRes
 fun AgentMood.defaultMotion(): Int? = when (this) {
-    AgentMood.IDLE -> R.raw.avatar_motion_idle
-    AgentMood.WORKING -> R.raw.avatar_motion_working
+    AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.raw.avatar_motion_idle
+    AgentMood.WORKING, AgentMood.MAKING -> R.raw.avatar_motion_working
     AgentMood.WAITING -> R.raw.avatar_motion_waiting
     AgentMood.HAPPY -> R.raw.avatar_motion_happy
     AgentMood.ERROR -> null
@@ -109,7 +109,10 @@ fun AgentMood.defaultMotion(): Int? = when (this) {
 @StringRes
 fun AgentMood.labelRes(): Int = when (this) {
     AgentMood.IDLE -> R.string.avatar_mood_idle
+    AgentMood.WAKING -> R.string.avatar_mood_waking
+    AgentMood.CONNECTING -> R.string.avatar_mood_connecting
     AgentMood.WORKING -> R.string.avatar_mood_working
+    AgentMood.MAKING -> R.string.avatar_mood_making
     AgentMood.WAITING -> R.string.avatar_mood_waiting
     AgentMood.HAPPY -> R.string.avatar_mood_happy
     AgentMood.ERROR -> R.string.avatar_mood_error
@@ -127,29 +130,29 @@ fun AvatarSize.labelRes(): Int = when (this) {
 @DrawableRes
 fun AvatarPreset.drawableFor(mood: AgentMood): Int = when (this) {
     AvatarPreset.MOSS_COURIER -> when (mood) {
-        AgentMood.IDLE -> R.drawable.avatar_preset_moss_courier_idle
-        AgentMood.WORKING -> R.drawable.avatar_preset_moss_courier_working
+        AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.drawable.avatar_preset_moss_courier_idle
+        AgentMood.WORKING, AgentMood.MAKING -> R.drawable.avatar_preset_moss_courier_working
         AgentMood.WAITING -> R.drawable.avatar_preset_moss_courier_waiting
         AgentMood.HAPPY -> R.drawable.avatar_preset_moss_courier_happy
         AgentMood.ERROR -> R.drawable.avatar_preset_moss_courier_error
     }
     AvatarPreset.TIDE_TINKER -> when (mood) {
-        AgentMood.IDLE -> R.drawable.avatar_preset_tide_tinker_idle
-        AgentMood.WORKING -> R.drawable.avatar_preset_tide_tinker_working
+        AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.drawable.avatar_preset_tide_tinker_idle
+        AgentMood.WORKING, AgentMood.MAKING -> R.drawable.avatar_preset_tide_tinker_working
         AgentMood.WAITING -> R.drawable.avatar_preset_tide_tinker_waiting
         AgentMood.HAPPY -> R.drawable.avatar_preset_tide_tinker_happy
         AgentMood.ERROR -> R.drawable.avatar_preset_tide_tinker_error
     }
     AvatarPreset.DUSK_MOTH -> when (mood) {
-        AgentMood.IDLE -> R.drawable.avatar_preset_dusk_moth_idle
-        AgentMood.WORKING -> R.drawable.avatar_preset_dusk_moth_working
+        AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.drawable.avatar_preset_dusk_moth_idle
+        AgentMood.WORKING, AgentMood.MAKING -> R.drawable.avatar_preset_dusk_moth_working
         AgentMood.WAITING -> R.drawable.avatar_preset_dusk_moth_waiting
         AgentMood.HAPPY -> R.drawable.avatar_preset_dusk_moth_happy
         AgentMood.ERROR -> R.drawable.avatar_preset_dusk_moth_error
     }
     AvatarPreset.COPPER_ACORN -> when (mood) {
-        AgentMood.IDLE -> R.drawable.avatar_preset_copper_acorn_idle
-        AgentMood.WORKING -> R.drawable.avatar_preset_copper_acorn_working
+        AgentMood.IDLE, AgentMood.WAKING, AgentMood.CONNECTING -> R.drawable.avatar_preset_copper_acorn_idle
+        AgentMood.WORKING, AgentMood.MAKING -> R.drawable.avatar_preset_copper_acorn_working
         AgentMood.WAITING -> R.drawable.avatar_preset_copper_acorn_waiting
         AgentMood.HAPPY -> R.drawable.avatar_preset_copper_acorn_happy
         AgentMood.ERROR -> R.drawable.avatar_preset_copper_acorn_error
@@ -172,7 +175,10 @@ fun AvatarPreset.nameRes(): Int = when (this) {
 @Composable
 fun rememberAgentMood(
     isWorking: Boolean,
+    isMaking: Boolean = false,
     isWaiting: Boolean,
+    isWaking: Boolean = false,
+    isConnecting: Boolean = false,
     hasError: Boolean,
 ): AgentMood {
     var afterglow by remember { mutableStateOf<AgentMood?>(null) }
@@ -187,7 +193,10 @@ fun rememberAgentMood(
     }
     return when {
         isWaiting -> AgentMood.WAITING
+        isMaking -> AgentMood.MAKING
         isWorking -> AgentMood.WORKING
+        isWaking -> AgentMood.WAKING
+        isConnecting -> AgentMood.CONNECTING
         hasError -> AgentMood.ERROR
         else -> afterglow ?: AgentMood.IDLE
     }
@@ -216,12 +225,13 @@ fun AgentAvatar(
     val density = LocalDensity.current
     val motion = rememberInfiniteTransition(label = "avatarMotion")
 
+    val isActiveWork = mood == AgentMood.WORKING || mood == AgentMood.MAKING
     val breath by motion.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             tween(
-                durationMillis = if (mood == AgentMood.WORKING) 700 else 2600,
+                durationMillis = if (isActiveWork) 700 else 2600,
                 easing = FastOutSlowInEasing,
             ),
             RepeatMode.Reverse,
@@ -275,13 +285,13 @@ fun AgentAvatar(
     }
 
     val scale = when (mood) {
-        AgentMood.WORKING -> 1f + 0.045f * breath
+        AgentMood.WORKING, AgentMood.MAKING -> 1f + 0.045f * breath
         AgentMood.HAPPY -> pop.value
         else -> 1f + 0.018f * breath
     }
-    val bobPx = if (mood == AgentMood.WORKING) with(density) { (-2.5).dp.toPx() } * breath else 0f
+    val bobPx = if (isActiveWork) with(density) { (-2.5).dp.toPx() } * breath else 0f
     val shakePx = with(density) { 3.dp.toPx() } * shake.value
-    val rotation = if (mood == AgentMood.WAITING) 4f * tilt else 0f
+    val rotation = if (mood == AgentMood.WAITING || mood == AgentMood.CONNECTING) 4f * tilt else 0f
 
     val customBitmap = remember(state.customBasePath, state.customBaseModified) {
         state.customBasePath?.let { decodeFileBitmap(it) }
@@ -314,8 +324,7 @@ fun AgentAvatar(
             label = "avatarMood",
             modifier = Modifier.size(size),
         ) { current ->
-            val moodOwn = state.ownMoodClips[current]
-            val moodPosterPath = state.ownMoodPosterPaths[current]
+            val (moodOwn, moodPosterPath) = state.resolveOwnMoodClip(current)
             val moodPoster = remember(moodPosterPath, moodOwn?.modified) {
                 moodPosterPath?.let { decodeFileBitmap(it) }
             }
@@ -390,7 +399,7 @@ fun AgentAvatar(
             }
         }
         // A global user clip stays outside the mood crossfade so it keeps looping continuously.
-        if (own != null && state.ownMoodClips[mood] == null) {
+        if (own != null && state.resolveOwnMoodClip(mood).first == null) {
             key(own.key) {
                 LoopingClip(key = own.key, modifier = Modifier.size(size)) { player ->
                     player.setDataSource(own.path)
