@@ -5,10 +5,10 @@
 #
 # Run it on the server where Hermes Agent is installed. Running it again is safe. It:
 #   1. installs Tailscale when it is missing and signs this server in (it prints a link),
-#   2. gives the Hermes dashboard a username, a password and a signing secret, kept in
-#      ~/.hermes-remote.env (mode 600) of the user Hermes belongs to,
-#   3. runs the dashboard as the systemd service hermes-dashboard, on 127.0.0.1 only, so it
-#      starts again after every reboot,
+#   2. gives Hermes a username, a password and a signing secret, kept in ~/.hermes-remote.env
+#      and ~/.hermes/.env (mode 600) of the user Hermes belongs to,
+#   3. turns on the gateway Webapp on 127.0.0.1 only and runs Hermes as the hermes-gateway
+#      systemd service (retiring any old hermes-dashboard unit), so it starts again at boot,
 #   4. shares it inside your tailnet with `tailscale serve` (HTTPS). Never Funnel: nothing on
 #      this server is opened to the internet,
 #   5. opens a pairing door for 15 minutes, so the server's own Tailscale account's next phone
@@ -18,7 +18,7 @@
 #   --new-password   make a new password and secret; every signed-in device has to sign in again
 #   --username NAME  login name for a new login (default: admin)
 #   --user NAME      the Linux user Hermes is installed for (default: who ran sudo, else root)
-#   --port N         dashboard port on 127.0.0.1 (default: 9119)
+#   --port N         gateway Webapp port on 127.0.0.1 (default: 9120)
 #
 # Guide: server/README.md
 
@@ -31,8 +31,8 @@ hermes_setup() {
     # of this script when it arrives through a pipe (curl ... | sudo bash).
     exec </dev/null
 
-    local service=hermes-dashboard
-    local port=9119 login_name=admin username_given=0 new_password=0 run_user="" pair_seconds=900
+    local gw_service=hermes-gateway legacy_service=hermes-dashboard
+    local port=9120 login_name=admin username_given=0 new_password=0 run_user="" pair_seconds=900
 
     say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
     fail() { printf '\n\033[1;31mStopped:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -48,6 +48,7 @@ hermes_setup() {
         shift
     done
     case "$port" in '' | *[!0-9]*) fail "--port needs a number" ;; esac
+    [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || fail "--port must be between 1 and 65535"
     case "$login_name" in '' | *[!A-Za-z0-9._-]*) fail "--username can only have letters, digits, '.', '_' and '-'" ;; esac
 
     [ "$(id -u)" -eq 0 ] || fail "Run it as root or with sudo."
@@ -67,9 +68,11 @@ hermes_setup() {
             run_user=$SUDO_USER
         fi
     fi
-    local run_home
+    local run_home run_uid run_gid
     run_home=$(home_of "$run_user" || true)
     [ -n "$run_home" ] && [ -d "$run_home" ] || fail "There is no user named $run_user on this server."
+    run_uid=$(id -u "$run_user")
+    run_gid=$(id -g "$run_user")
 
     local hermes="" candidate
     for candidate in "$run_home/.local/bin/hermes" "$(command -v hermes || true)" /usr/local/bin/hermes; do
@@ -81,6 +84,33 @@ hermes_setup() {
     [ -n "$hermes" ] || fail "Hermes Agent is not installed for $run_user. Install it first:
     curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
 then run this again. If Hermes belongs to another user, add: --user NAME"
+
+    as_hermes_user() {
+        local p="$run_home/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        local xdg="/run/user/$run_uid"
+        if [ "$run_user" = root ]; then
+            if [ -d "$xdg" ]; then
+                env HOME="$run_home" USER=root LOGNAME=root XDG_RUNTIME_DIR="$xdg" PATH="$p" "$@"
+            else
+                env HOME="$run_home" USER=root LOGNAME=root PATH="$p" "$@"
+            fi
+        elif command -v runuser >/dev/null; then
+            if [ -d "$xdg" ]; then
+                runuser -u "$run_user" -- env HOME="$run_home" USER="$run_user" LOGNAME="$run_user" XDG_RUNTIME_DIR="$xdg" PATH="$p" "$@"
+            else
+                runuser -u "$run_user" -- env HOME="$run_home" USER="$run_user" LOGNAME="$run_user" PATH="$p" "$@"
+            fi
+        else
+            if [ -d "$xdg" ]; then
+                su -s /bin/sh "$run_user" -c 'HOME=$1 USER=$2 LOGNAME=$2 XDG_RUNTIME_DIR=$3 PATH=$4; shift 4; exec "$@"' sh "$run_home" "$run_user" "$xdg" "$p" "$@"
+            else
+                su -s /bin/sh "$run_user" -c 'HOME=$1 USER=$2 LOGNAME=$2 PATH=$3; shift 3; exec "$@"' sh "$run_home" "$run_user" "$p" "$@"
+            fi
+        fi
+    }
+
+    as_hermes_user "$hermes" -p default webapp --help >/dev/null 2>&1 ||
+        fail "This Hermes Agent is too old (it has no gateway Webapp). Run 'hermes update' as $run_user, then run this again."
 
     # --- Tailscale --------------------------------------------------------------------------
     if ! command -v tailscale >/dev/null; then
@@ -111,13 +141,47 @@ then run this again. If Hermes belongs to another user, add: --user NAME"
     [ -n "$name" ] || fail "Tailscale gave this server no name. Turn on MagicDNS in the Tailscale admin console (DNS page), then run this again."
     local url="https://$name"
 
+    # --- Check that the port is free (or owned by Hermes itself) ------------------------------
+    local sys_unit="/etc/systemd/system/$gw_service.service"
+    local user_unit="$run_home/.config/systemd/user/$gw_service.service"
+    local gw_active=0 dash_active=0
+    systemctl is-active --quiet "$gw_service" 2>/dev/null && gw_active=1
+    [ "$gw_active" = 0 ] && as_hermes_user systemctl --user is-active --quiet "$gw_service" 2>/dev/null && gw_active=1
+    systemctl is-active --quiet "$legacy_service" 2>/dev/null && dash_active=1
+
+    listeners() { ss -ltnp "sport = :$port" 2>/dev/null || ss -ltn "sport = :$port" 2>/dev/null || true; }
+    if command -v ss >/dev/null; then
+        local cur_listeners lpid cgroup_file
+        cur_listeners=$(listeners)
+        if grep -q '^LISTEN' <<<"$cur_listeners"; then
+            if [ "$gw_active" = 0 ] && [ "$dash_active" = 0 ]; then
+                fail "Something else already uses port $port (a Hermes server started by hand?). Stop it or pick another port with --port, then run this again."
+            fi
+            if grep -q 'pid=[0-9]' <<<"$cur_listeners"; then
+                while IFS= read -r lpid; do
+                    [ -n "$lpid" ] || continue
+                    cgroup_file="/proc/$lpid/cgroup"
+                    if [ -r "$cgroup_file" ] && ! grep -q -E "/($gw_service|$legacy_service)\.service" "$cgroup_file"; then
+                        fail "Something else already uses port $port (PID $lpid). Stop it or pick another port with --port, then run this again."
+                    fi
+                done <<<"$(grep -o 'pid=[0-9]*' <<<"$cur_listeners" | cut -d= -f2)"
+            fi
+        fi
+    fi
+
     # --- The Hermes login (kept when it already exists) -------------------------------------
-    local env_file="$run_home/.hermes-remote.env" password="" secret=""
-    if [ -f "$env_file" ] && [ "$new_password" = 0 ]; then
-        local kept_name
-        kept_name=$(sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=//p' "$env_file" | tail -n 1)
-        password=$(sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=//p' "$env_file" | tail -n 1)
-        secret=$(sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_SECRET=//p' "$env_file" | tail -n 1)
+    local env_file="$run_home/.hermes-remote.env"
+    local hermes_dir="$run_home/.hermes"
+    local hermes_env="$hermes_dir/.env"
+    local password="" secret="" kept_name=""
+    if [ "$new_password" = 0 ]; then
+        local src_env
+        for src_env in "$env_file" "$hermes_env"; do
+            [ -f "$src_env" ] || continue
+            [ -n "$kept_name" ] || kept_name=$(sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=//p' "$src_env" | tail -n 1)
+            [ -n "$password" ] || password=$(sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=//p' "$src_env" | tail -n 1)
+            [ -n "$secret" ] || secret=$(sed -n 's/^HERMES_DASHBOARD_BASIC_AUTH_SECRET=//p' "$src_env" | tail -n 1)
+        done
         if [ "$username_given" = 0 ] && [ -n "$kept_name" ]; then
             login_name=$kept_name
         fi
@@ -130,49 +194,86 @@ then run this again. If Hermes belongs to another user, add: --user NAME"
     fi
     [ -n "$secret" ] || secret=$(rand_hex 32)
 
-    local tmp
-    tmp=$(mktemp "$env_file.XXXXXX")
-    {
-        if [ -f "$env_file" ]; then
-            grep -v -E '^HERMES_DASHBOARD_(BASIC_AUTH_USERNAME|BASIC_AUTH_PASSWORD|BASIC_AUTH_SECRET|PUBLIC_URL)=' "$env_file" || true
-        fi
-        printf '%s\n' \
-            "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=$login_name" \
-            "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=$password" \
-            "HERMES_DASHBOARD_BASIC_AUTH_SECRET=$secret" \
-            "HERMES_DASHBOARD_PUBLIC_URL=$url"
-    } >"$tmp"
-    chmod 600 "$tmp"
-    chown "$run_user" "$tmp"
-    mv -f "$tmp" "$env_file"
+    write_auth_env() {
+        local target="$1" strip_re="$2" tmp
+        tmp=$(mktemp "$target.XXXXXX")
+        {
+            if [ -f "$target" ]; then
+                grep -v -E "$strip_re" "$target" || true
+            fi
+            printf '%s\n' \
+                "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=$login_name" \
+                "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=$password" \
+                "HERMES_DASHBOARD_BASIC_AUTH_SECRET=$secret" \
+                "HERMES_DASHBOARD_PUBLIC_URL=$url"
+        } >"$tmp"
+        chmod 600 "$tmp"
+        chown "$run_user:$run_gid" "$tmp"
+        mv -f "$tmp" "$target"
+    }
 
-    # --- The dashboard service, on 127.0.0.1 only --------------------------------------------
-    listeners() { ss -ltn "sport = :$port" 2>/dev/null || true; }
-    if command -v ss >/dev/null && ! systemctl is-active --quiet "$service" && grep -q '^LISTEN' <<<"$(listeners)"; then
-        fail "Something else already uses port $port (a 'hermes dashboard' started by hand?). Stop it or pick another port with --port, then run this again."
+    # ~/.hermes-remote.env holds only the remote login (what pair.py reads); ~/.hermes/.env feeds hermes-gateway.
+    write_auth_env "$env_file" '^HERMES_DASHBOARD_(BASIC_AUTH_USERNAME|BASIC_AUTH_PASSWORD|BASIC_AUTH_SECRET|PUBLIC_URL)='
+    if [ ! -d "$hermes_dir" ]; then
+        install -d -m 700 -o "$run_user" -g "$run_gid" "$hermes_dir"
+    fi
+    write_auth_env "$hermes_env" '^HERMES_DASHBOARD_(BASIC_AUTH_USERNAME|BASIC_AUTH_PASSWORD|BASIC_AUTH_PASSWORD_HASH|BASIC_AUTH_SECRET|PUBLIC_URL)='
+
+    # --- The gateway Webapp, on 127.0.0.1 only ------------------------------------------------
+    as_hermes_user "$hermes" -p default config set webapp.enabled true >/dev/null
+    as_hermes_user "$hermes" -p default config set webapp.host 127.0.0.1 >/dev/null
+    as_hermes_user "$hermes" -p default config set webapp.port "$port" >/dev/null
+    as_hermes_user "$hermes" -p default config set webapp.public_url "$url" >/dev/null
+
+    if [ "$dash_active" = 1 ] || systemctl is-enabled --quiet "$legacy_service" 2>/dev/null; then
+        say "Stopping the old $legacy_service service (the gateway serves it now)…"
+        systemctl disable --now "$legacy_service" >/dev/null 2>&1 || true
     fi
 
-    cat >"/etc/systemd/system/$service.service" <<EOF
-[Unit]
-Description=Hermes dashboard on 127.0.0.1, shared only through Tailscale Serve
-After=network.target
+    if command -v loginctl >/dev/null; then
+        loginctl enable-linger "$run_user" >/dev/null 2>&1 || true
+        systemctl start "user@$run_uid.service" >/dev/null 2>&1 || true
+    fi
 
-[Service]
-User=$run_user
-Environment=HOME=$run_home
-Environment=PATH=$run_home/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-EnvironmentFile=$env_file
-ExecStart=$hermes dashboard --host 127.0.0.1 --port $port --no-open
-Restart=always
-RestartSec=5
+    local gw_scope=""
+    stop_gateway() {
+        as_hermes_user "$hermes" -p default config set webapp.enabled false >/dev/null 2>&1 || true
+        if [ "$gw_scope" = system ]; then
+            systemctl stop "$gw_service" >/dev/null 2>&1 || true
+        elif [ "$gw_scope" = user ]; then
+            as_hermes_user systemctl --user stop "$gw_service" >/dev/null 2>&1 || true
+        fi
+    }
+    gateway_logs() {
+        if [ "$gw_scope" = system ]; then
+            journalctl -u "$gw_service" -n 30 --no-pager >&2 || true
+        elif [ "$gw_scope" = user ]; then
+            as_hermes_user journalctl --user -u "$gw_service" -n 30 --no-pager >&2 ||
+                journalctl "_UID=$run_uid" -n 30 --no-pager >&2 || true
+        fi
+    }
 
-[Install]
-WantedBy=multi-user.target
-EOF
-    systemctl daemon-reload
-    systemctl enable "$service" >/dev/null 2>&1
-    say "Starting the Hermes dashboard on 127.0.0.1:$port…"
-    systemctl restart "$service"
+    say "Starting the Hermes gateway on 127.0.0.1:$port…"
+    if [ -f "$sys_unit" ] && [ ! -f "$user_unit" ]; then
+        gw_scope=system
+        systemctl enable "$gw_service" >/dev/null 2>&1 || true
+        systemctl restart "$gw_service"
+    elif [ -f "$user_unit" ]; then
+        gw_scope=user
+        as_hermes_user systemctl --user enable "$gw_service" >/dev/null 2>&1 || true
+        if as_hermes_user systemctl --user is-active --quiet "$gw_service"; then
+            as_hermes_user "$hermes" -p default gateway restart
+        else
+            as_hermes_user "$hermes" -p default gateway start
+        fi
+    elif { ! command -v systemd-detect-virt >/dev/null || ! systemd-detect-virt --container >/dev/null 2>&1; } &&
+         { [ -S "/run/user/$run_uid/bus" ] || [ -S "/run/user/$run_uid/systemd/private" ]; }; then
+        gw_scope=user
+        as_hermes_user "$hermes" -p default gateway install --start-now --start-on-login
+    else
+        gw_scope=system
+        SUDO_USER="$run_user" "$hermes" gateway install --system --run-as-user "$run_user" --start-now --start-on-login
+    fi
 
     local status=""
     for _ in $(seq 1 60); do
@@ -181,8 +282,8 @@ EOF
         sleep 1
     done
     if [ -z "$status" ]; then
-        journalctl -u "$service" -n 30 --no-pager >&2 || true
-        fail "The Hermes dashboard did not start (its log is above)."
+        gateway_logs
+        fail "The Hermes gateway did not start on 127.0.0.1:$port (its log is above)."
     fi
     if command -v ss >/dev/null; then
         local line
@@ -190,15 +291,15 @@ EOF
             case "$line" in
                 LISTEN*" 127.0.0.1:$port "* | LISTEN*" [::1]:$port "*) ;;
                 LISTEN*)
-                    systemctl stop "$service"
-                    fail "The dashboard listened on more than 127.0.0.1, so it was stopped: $line"
+                    stop_gateway
+                    fail "Hermes listened on more than 127.0.0.1, so it was stopped: $line"
                     ;;
             esac
-        done <<<"$(listeners)"
+        done <<<"$(ss -ltn "sport = :$port" 2>/dev/null || true)"
     fi
     if ! grep -q '"auth_required": *true' <<<"$status"; then
-        systemctl stop "$service"
-        fail "The dashboard came up without a login, so it was stopped. Check $env_file."
+        stop_gateway
+        fail "Hermes came up without a login, so it was stopped. Check $hermes_env."
     fi
     grep -q 'native_pkce' <<<"$status" ||
         printf '\nWarning: this Hermes is too old for signing in from the app. Run: hermes update\n' >&2
@@ -208,8 +309,8 @@ EOF
     printf 'If Tailscale prints a link to turn on HTTPS, open it and turn HTTPS on. This waits for it.\n'
     tailscale serve --bg "http://127.0.0.1:$port"
     if grep -qF "\"$name:443\": true" <<<"$(tailscale serve status --json 2>/dev/null || true)"; then
-        systemctl stop "$service"
-        fail "Tailscale Funnel is on for $name, which puts it on the internet, so the dashboard was stopped. Turn Funnel off (sudo tailscale funnel --https=443 off), then run this again."
+        stop_gateway
+        fail "Tailscale Funnel is on for $name, which puts it on the internet, so Hermes was stopped. Turn Funnel off (sudo tailscale funnel --https=443 off), then run this again."
     fi
 
     # --- Pairing: the owner's next phone gets the login by itself, once ----------------------
@@ -317,7 +418,7 @@ EOF
 
 Server address: $url
 Hermes: $hermes (user $run_user)
-The login is kept in $env_file. For a new password, run this again with --new-password.
+The login is kept in $env_file (and ~/.hermes/.env). For a new password, run this again with --new-password.
 The first connection can take up to a minute while Tailscale gets the HTTPS certificate.
 EOF
 }

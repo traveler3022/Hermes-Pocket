@@ -25,8 +25,8 @@ If you are logged in as root, leave out `sudo`. The script ([setup.sh](setup.sh)
 
 1. installs Tailscale if it is missing and prints a sign-in link. Open it and log in with the account you will use in the app.
 2. If Tailscale prints a link to turn on HTTPS, open it and turn HTTPS on. The script waits.
-3. gives the Hermes dashboard a username, a password and a signing secret, saved in `~/.hermes-remote.env` (only that user can read it),
-4. runs the dashboard as the `hermes-dashboard` service on `127.0.0.1`, so it starts again after a reboot,
+3. gives Hermes a username, a password and a signing secret, saved in `~/.hermes-remote.env` and `~/.hermes/.env` (only that user can read them),
+4. turns on the gateway Webapp on `127.0.0.1` and runs Hermes as the `hermes-gateway` service, so it starts again after a reboot,
 5. shares it inside your tailnet with `tailscale serve`,
 6. opens a pairing door for 15 minutes: the first phone that asks while signed in to Tailscale with the server's own account gets the login by itself. Tailscale itself says which account a request comes from. After one phone, or 15 minutes, the door closes and removes itself.
 
@@ -50,21 +50,21 @@ curl -fsSL https://raw.githubusercontent.com/traveler3022/Hermes-Pocket/main/ser
 
 Every device is signed out and needs the new password once.
 
-Other options: `--username NAME` (name for a new login, default `admin`), `--user NAME` (the Linux user Hermes belongs to), `--port N` (default `9119`).
+Other options: `--username NAME` (name for a new login, default `admin`), `--user NAME` (the Linux user Hermes belongs to), `--port N` (default `9120`).
 
 ## Check, stop, remove
 
 ```sh
-systemctl status hermes-dashboard          # is it running?
+hermes gateway status                      # is it running?
 sudo tailscale serve status                # must say "tailnet only"
-sudo systemctl disable --now hermes-dashboard
+hermes -p default config set webapp.enabled false && hermes -p default gateway restart
 sudo tailscale serve --https=443 off
 ```
 
 ## Safety rules
 
-- Never run `tailscale funnel` for Hermes: Funnel puts it on the internet. The script stops the dashboard when it finds Funnel on.
-- Never start the dashboard with `--host 0.0.0.0`, and never put it behind nginx or another public proxy. The dashboard can run any command on the server.
+- Never run `tailscale funnel` for Hermes: Funnel puts it on the internet. The script stops the gateway when it finds Funnel on.
+- Never set `webapp.host` to `0.0.0.0`, and never put Hermes behind nginx or another public proxy. Hermes can run any command on the server.
 - Tip: turn on **Device approval** in the Tailscale admin console, so every new device needs your OK.
 
 ## Troubleshooting
