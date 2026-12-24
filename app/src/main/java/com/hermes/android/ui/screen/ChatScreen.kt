@@ -1205,7 +1205,9 @@ fun ChatScreen(
                         // from it, while the composer already brings its own
                         // padding to the bottom edge.
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            top = HxSpace.xl + if (showsBanner) 0.dp else topBarHeight,
+                            // A new question pins to the first row: no extra gap above it,
+                            // only the bar's own height.
+                            top = if (showsBanner) HxSpace.xl else topBarHeight,
                             bottom = HxSpace.md,
                         ),
                     ) {
