@@ -163,8 +163,6 @@ fun GroupsScreen(
 
 @Composable
 private fun GroupRowItem(room: GroupRooms.Room, onClick: () -> Unit) {
-@Composable
-private fun GroupRowItem(room: GroupRooms.Room, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),

@@ -1,6 +1,7 @@
 package com.hermes.android.ui.screen
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,6 +57,7 @@ internal fun SheetSection(title: String) = HxSheetSection(title)
 @Composable
 internal fun SheetHint(text: String) = HxSheetHint(text)
 
+@Composable
 private fun lineColor(): Color = MaterialTheme.colorScheme.outlineVariant
 
 /** A plain choice row (Automatic, an effort level): title, optional line, tick when chosen. */
@@ -63,7 +65,7 @@ private fun lineColor(): Color = MaterialTheme.colorScheme.outlineVariant
 internal fun ChoiceRow(
     title: String,
     selected: Boolean,
-    pos: CellPos,
+    pos: HxCellPos,
     subtitle: String? = null,
     badge: String? = null,
     onClick: () -> Unit,
@@ -101,7 +103,7 @@ internal fun NavRow(
     highlighted: Boolean = false,
     subtitle: String? = null,
     subtitleWarning: Boolean = false,
-    pos: CellPos = HxCellPos.Single,
+    pos: HxCellPos = HxCellPos.Single,
     onClick: () -> Unit,
 ) {
     HxSheetCell(
@@ -145,7 +147,7 @@ internal fun ModelRow(
     selected: Boolean,
     starred: Boolean,
     starEnabled: Boolean,
-    pos: CellPos = HxCellPos.Single,
+    pos: HxCellPos = HxCellPos.Single,
     onClick: () -> Unit,
     onToggleStar: () -> Unit,
 ) {

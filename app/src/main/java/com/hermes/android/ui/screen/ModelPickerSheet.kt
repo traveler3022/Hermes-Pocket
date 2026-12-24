@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.hermes.android.R
+import com.hermes.android.ui.design.HxCellPos
 import com.hermes.android.ui.design.HxSpace
 import com.hermes.android.ui.viewmodel.ModelFavorite
 import com.hermes.android.ui.viewmodel.ModelFavorites
@@ -111,7 +112,7 @@ internal fun ModelPickerSheet(
                                 title = stringResource(R.string.aux_auto),
                                 subtitle = stringResource(R.string.aux_auto_desc),
                                 selected = autoSelected,
-                                pos = CellPos.Single,
+                                pos = HxCellPos.Single,
                                 onClick = autoOption,
                             )
                         }
@@ -233,7 +234,7 @@ internal fun ModelPickerSheet(
                     .fillMaxWidth()
                     .padding(start = HxSpace.lg, end = HxSpace.lg, top = HxSpace.xs, bottom = HxSpace.lg),
             ) {
-                NavRow(stringResource(R.string.effort), reasoningLevelLabel(reasoningLevel), pos = CellPos.Single) {
+                NavRow(stringResource(R.string.effort), reasoningLevelLabel(reasoningLevel), pos = HxCellPos.Single) {
                     open(ModelSheetPage.Effort)
                 }
             }

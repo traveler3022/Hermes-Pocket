@@ -78,6 +78,7 @@ import com.hermes.android.ui.design.HermesScaffold
 import com.hermes.android.ui.design.HxRadius
 import com.hermes.android.ui.design.HxCellPos
 import com.hermes.android.ui.design.HxSheetCell
+import com.hermes.android.ui.design.HxSheetSubtitle
 import com.hermes.android.ui.design.HxSheetShape
 import com.hermes.android.ui.design.hxCellPos
 import com.hermes.android.ui.design.hxSheetColor
