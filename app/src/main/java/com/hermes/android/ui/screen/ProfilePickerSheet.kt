@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -31,8 +31,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -47,16 +45,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hermes.android.R
 import com.hermes.android.domain.profiles.HermesProfiles
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import com.hermes.android.ui.design.HxCellPos
+import com.hermes.android.ui.design.HxSheetCell
+import com.hermes.android.ui.design.HxSheetRow
+import com.hermes.android.ui.design.HxSheetShape
+import com.hermes.android.ui.design.HxSheetSubtitle
+import com.hermes.android.ui.design.HxSheetTitle
 import com.hermes.android.ui.design.HxSpace
+import com.hermes.android.ui.design.hxSheetColor
 import com.hermes.android.ui.design.HxTone
 import com.hermes.android.ui.viewmodel.ProfilesViewModel
 
@@ -85,6 +90,8 @@ internal fun ProfilePickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
     ) {
         if (creating) {
             NewProfileForm(
@@ -117,7 +124,7 @@ internal fun ProfilePickerSheet(
         }
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(start = HxSpace.screen, end = HxSpace.screen, bottom = HxSpace.xl),
+            contentPadding = PaddingValues(start = HxSpace.lg, end = HxSpace.lg, bottom = HxSpace.lg),
         ) {
             item { SheetHeader(stringResource(R.string.profiles_2), onBack = null) }
             item {
@@ -130,12 +137,13 @@ internal fun ProfilePickerSheet(
                     CircularProgressIndicator(modifier = Modifier.padding(HxSpace.sm))
                 }
                 state.profiles.isEmpty() && state.error != null -> item { SheetHint(state.error) }
-                else -> items(state.profiles, key = { it.name }) { profile ->
+                else -> itemsIndexed(state.profiles, key = { _, it -> it.name }) { index, profile ->
                     val selected = if (active == null) profile.isDefault else profile.name == active
                     ProfileRow(
                         profile = profile,
                         avatar = state.avatars[profile.name],
                         selected = selected,
+                        pos = cellPos(index, state.profiles.size),
                         onClick = { onSelect(profile) },
                         onEdit = {
                             editing = profile
@@ -145,11 +153,12 @@ internal fun ProfilePickerSheet(
                 }
             }
             item {
-                ListItem(
-                    modifier = Modifier.clickable { creating = true },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    leadingContent = { Icon(Icons.Default.Add, contentDescription = null) },
-                    headlineContent = { Text(stringResource(R.string.new_profile)) },
+                Spacer(Modifier.height(HxSpace.sm))
+                HxSheetRow(
+                    title = stringResource(R.string.new_profile),
+                    pos = HxCellPos.Single,
+                    onClick = { creating = true },
+                    leading = { Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 )
             }
         }
@@ -163,26 +172,16 @@ private fun ProfileRow(
     selected: Boolean,
     onClick: () -> Unit,
     onEdit: () -> Unit,
+    pos: HxCellPos,
 ) {
-    ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        leadingContent = { ProfileAvatar(profile.title, image = avatar) },
-        headlineContent = {
-            Text(
-                profile.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (selected) MaterialTheme.colorScheme.primary else Color.Unspecified,
-            )
-        },
-        supportingContent = {
-            val line = profile.description.ifBlank { profile.model }
-            if (line.isNotBlank()) {
-                Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        },
-        trailingContent = {
+    val line = profile.description.ifBlank { profile.model }
+    HxSheetCell(
+        pos = pos,
+        onClick = onClick,
+        leading = { ProfileAvatar(profile.title, image = avatar) },
+        title = { HxSheetTitle(profile.title, emphasized = selected) },
+        subtitle = line?.let { { HxSheetSubtitle(it) } },
+        trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SelectedMark(selected)
                 IconButton(onClick = onEdit) {

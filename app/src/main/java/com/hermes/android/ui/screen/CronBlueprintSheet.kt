@@ -1,6 +1,5 @@
 package com.hermes.android.ui.screen
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,9 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import com.hermes.android.ui.design.HxAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -22,7 +21,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -37,9 +35,12 @@ import com.hermes.android.R
 import com.hermes.android.domain.cron.CronBlueprints.Blueprint
 import com.hermes.android.domain.cron.CronBlueprints.Field
 import com.hermes.android.domain.cron.CronBlueprints.FieldType
-import com.hermes.android.ui.design.HxRadius
+import com.hermes.android.ui.design.hxSheetColor
+import com.hermes.android.ui.design.hxCellPos
+import com.hermes.android.ui.design.HxSheetShape
+import com.hermes.android.ui.design.HxSheetCell
+import com.hermes.android.ui.design.HxCellPos
 import com.hermes.android.ui.design.HxSpace
-import com.hermes.android.ui.design.HxTone
 import com.hermes.android.ui.i18n.BlueprintTexts
 import com.hermes.android.ui.viewmodel.CronUiState
 import java.util.Locale
@@ -60,11 +61,12 @@ internal fun BlueprintSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(start = HxSpace.screen, end = HxSpace.screen, bottom = HxSpace.xl),
-            verticalArrangement = Arrangement.spacedBy(HxSpace.xs),
+            contentPadding = PaddingValues(start = HxSpace.lg, end = HxSpace.lg, bottom = HxSpace.lg),
         ) {
             item { SheetHeader(stringResource(R.string.ready_made_jobs), onBack = null) }
             item {
@@ -100,8 +102,8 @@ internal fun BlueprintSheet(
                             modifier = Modifier.padding(top = HxSpace.sm),
                         )
                     }
-                    items(list, key = { it.key }) { blueprint ->
-                        BlueprintRow(blueprint, persian) { onPick(blueprint) }
+                    itemsIndexed(list, key = { _, it -> it.key }) { index, blueprint ->
+                        BlueprintRow(blueprint, persian, cellPos(index, list.size)) { onPick(blueprint) }
                     }
                 }
             }
@@ -110,13 +112,11 @@ internal fun BlueprintSheet(
 }
 
 @Composable
-private fun BlueprintRow(blueprint: Blueprint, persian: Boolean, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(HxRadius.md),
-        color = HxTone.card,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-    ) {
-        Column(Modifier.padding(HxSpace.inner)) {
+private fun BlueprintRow(blueprint: Blueprint, persian: Boolean, pos: HxCellPos, onClick: () -> Unit) {
+    HxSheetCell(
+        pos = pos,
+        onClick = onClick,
+        title = {
             Text(BlueprintTexts.text(blueprint.title, persian), style = MaterialTheme.typography.titleSmall)
             if (blueprint.description.isNotBlank()) {
                 Text(
@@ -126,16 +126,17 @@ private fun BlueprintRow(blueprint: Blueprint, persian: Boolean, onClick: () -> 
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
+        },
+        trailing = {
             if (blueprint.scheduleHuman.isNotBlank()) {
                 Text(
                     BlueprintTexts.schedule(blueprint.scheduleHuman, persian),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = HxSpace.xs),
                 )
             }
-        }
-    }
+        },
+    )
 }
 
 /**

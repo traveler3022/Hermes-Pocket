@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -75,6 +76,11 @@ import com.hermes.android.ui.component.HermesMarkdown
 import com.hermes.android.ui.design.HermesEmptyState
 import com.hermes.android.ui.design.HermesScaffold
 import com.hermes.android.ui.design.HxRadius
+import com.hermes.android.ui.design.HxCellPos
+import com.hermes.android.ui.design.HxSheetCell
+import com.hermes.android.ui.design.HxSheetShape
+import com.hermes.android.ui.design.hxCellPos
+import com.hermes.android.ui.design.hxSheetColor
 import com.hermes.android.ui.design.HxSpace
 import com.hermes.android.ui.design.HxTone
 import com.hermes.android.ui.icons.filled.AttachFile
@@ -491,9 +497,14 @@ private fun OrchestrationSheet(
     onSave: (KanbanRepository.Orchestration) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
+    ) {
         Column(
-            Modifier.padding(start = HxSpace.screen, end = HxSpace.screen, bottom = HxSpace.xl),
+            Modifier.padding(start = HxSpace.lg, end = HxSpace.lg, bottom = HxSpace.lg),
             verticalArrangement = Arrangement.spacedBy(HxSpace.sm),
         ) {
             SheetHeader(stringResource(R.string.orchestration), onBack = null)
@@ -720,9 +731,14 @@ private fun TaskSheet(
     var confirmReclaim by remember { mutableStateOf(false) }
     var reassigning by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
+    ) {
         LazyColumn(
-            contentPadding = PaddingValues(start = HxSpace.screen, end = HxSpace.screen, bottom = HxSpace.xl),
+            contentPadding = PaddingValues(start = HxSpace.lg, end = HxSpace.lg, bottom = HxSpace.lg),
             verticalArrangement = Arrangement.spacedBy(HxSpace.sm),
         ) {
             item { Text(task.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
@@ -769,8 +785,8 @@ private fun TaskSheet(
                     TextButton(onClick = { uploadLauncher.launch("*/*") }, enabled = !isBusy) { Text(stringResource(R.string.add_file)) }
                 }
             }
-            items(detail.attachments, key = { "file-${it.id}" }) { file ->
-                AttachmentRow(file, onOpen = { onOpenAttachment(file) }, onDelete = { deletingFile = file })
+            itemsIndexed(detail.attachments, key = { _, it -> "file-${it.id}" }) { index, file ->
+                AttachmentRow(file, cellPos(index, detail.attachments.size), onOpen = { onOpenAttachment(file) }, onDelete = { deletingFile = file })
             }
             item {
                 TaskActions(task.status, isBusy, onMove, onStopWorker = { confirmReclaim = true }) { confirmDelete = true }
@@ -843,13 +859,13 @@ private fun TaskSheet(
             if (detail.parents.isEmpty()) {
                 item { SheetHint(stringResource(R.string.starts_without_waiting_for_another_task)) }
             }
-            items(detail.parents, key = { "parent-${it.id}" }) { parent ->
-                LinkRow(parent, isBusy) { onUnlink(parent.id, task.id) }
+            itemsIndexed(detail.parents, key = { _, it -> "parent-${it.id}" }) { index, parent ->
+                LinkRow(parent, cellPos(index, detail.parents.size), isBusy) { onUnlink(parent.id, task.id) }
             }
             if (detail.children.isNotEmpty()) {
                 item { SheetSection(stringResource(R.string.waiting_on_this)) }
-                items(detail.children, key = { "child-${it.id}" }) { child ->
-                    LinkRow(child, isBusy) { onUnlink(task.id, child.id) }
+                itemsIndexed(detail.children, key = { _, it -> "child-${it.id}" }) { index, child ->
+                    LinkRow(child, cellPos(index, detail.children.size), isBusy) { onUnlink(task.id, child.id) }
                 }
             }
             if (task.status != "done" && task.status != "archived") {
@@ -1035,29 +1051,34 @@ private fun HealthSheet(
     onOpen: (taskId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
+    ) {
         LazyColumn(
-            contentPadding = PaddingValues(start = HxSpace.screen, end = HxSpace.screen, bottom = HxSpace.xl),
+            contentPadding = PaddingValues(start = HxSpace.lg, end = HxSpace.lg, bottom = HxSpace.lg),
             verticalArrangement = Arrangement.spacedBy(HxSpace.sm),
         ) {
             item { SheetHeader(stringResource(R.string.board_health), onBack = null) }
-            items(diagnostics, key = { it.taskId }) { row ->
-                Surface(
-                    shape = RoundedCornerShape(HxRadius.md),
-                    color = HxTone.cardStrong,
-                    modifier = Modifier.fillMaxWidth().clickable { onOpen(row.taskId) },
-                ) {
-                    Column(Modifier.padding(HxSpace.md), verticalArrangement = Arrangement.spacedBy(HxSpace.xs)) {
+            itemsIndexed(diagnostics, key = { _, it -> it.taskId }) { index, row ->
+                HxSheetCell(
+                    pos = cellPos(index, diagnostics.size),
+                    onClick = { onOpen(row.taskId) },
+                    title = {
                         Text(row.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (row.status.isNotEmpty()) {
                             Text(columnLabel(row.status), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                    },
+                    subtitle = {
                         row.diagnostics.forEach { d ->
                             Text(d.title, style = MaterialTheme.typography.bodyMedium, color = severityColor(d.severity))
                             if (d.detail.isNotBlank()) Text(d.detail, style = MaterialTheme.typography.bodySmall)
                         }
-                    }
-                }
+                    },
+                )
             }
         }
     }
@@ -1146,22 +1167,19 @@ private fun RunSettingsDialog(
 
 /** A file on the task: its name and size; a tap opens it in the app's viewer. */
 @Composable
-private fun AttachmentRow(file: KanbanRepository.Attachment, onOpen: () -> Unit, onDelete: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(HxRadius.sm),
-        color = HxTone.cardStrong,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
-    ) {
-        Row(Modifier.padding(HxSpace.sm), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(HxSpace.sm))
-            Text(file.filename, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+private fun AttachmentRow(file: KanbanRepository.Attachment, pos: HxCellPos, onOpen: () -> Unit, onDelete: () -> Unit) {
+    HxSheetCell(
+        pos = pos,
+        onClick = onOpen,
+        leading = { Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+        title = { HxSheetSubtitle(file.filename) },
+        trailing = {
             Text(fileSize(file.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Default.Close, contentDescription = stringResource(R.string.remove), modifier = Modifier.size(16.dp))
             }
-        }
-    }
+        },
+    )
 }
 
 private fun fileSize(bytes: Long): String = when {
@@ -1172,18 +1190,21 @@ private fun fileSize(bytes: Long): String = when {
 
 /** A linked task by title and column, with a button that removes the link. */
 @Composable
-private fun LinkRow(linked: KanbanRepository.LinkedTask, isBusy: Boolean, onUnlink: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+private fun LinkRow(linked: KanbanRepository.LinkedTask, pos: HxCellPos, isBusy: Boolean, onUnlink: () -> Unit) {
+    HxSheetCell(
+        pos = pos,
+        title = {
             Text(linked.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (linked.status.isNotEmpty()) {
                 Text(columnLabel(linked.status), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        }
-        IconButton(onClick = onUnlink, enabled = !isBusy) {
-            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.remove_link))
-        }
-    }
+        },
+        trailing = {
+            IconButton(onClick = onUnlink, enabled = !isBusy) {
+                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.remove_link))
+            }
+        },
+    )
 }
 
 /** The moves a person makes; the worker's own moves (start, complete) are the dispatcher's. */
@@ -1234,9 +1255,14 @@ private fun NewTaskSheet(
     // Null: no assignee — the server's decomposer splits it into tasks for the right profiles.
     var assignee by remember { mutableStateOf<String?>(null) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
+    ) {
         Column(
-            Modifier.padding(start = HxSpace.screen, end = HxSpace.screen, bottom = HxSpace.xl),
+            Modifier.padding(start = HxSpace.lg, end = HxSpace.lg, bottom = HxSpace.lg),
             verticalArrangement = Arrangement.spacedBy(HxSpace.sm),
         ) {
             SheetHeader(stringResource(R.string.new_task), onBack = null)

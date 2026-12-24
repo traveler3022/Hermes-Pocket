@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
@@ -47,6 +48,12 @@ import com.hermes.android.domain.profiles.HermesProfiles
 import com.hermes.android.ui.design.HermesEmptyState
 import com.hermes.android.ui.design.HermesScaffold
 import com.hermes.android.ui.design.HxSpace
+import com.hermes.android.ui.design.hxCellPos
+import com.hermes.android.ui.design.hxSheetColor
+import com.hermes.android.ui.design.HxSheetShape
+import com.hermes.android.ui.design.HxSheetTitle
+import com.hermes.android.ui.design.HxSheetSubtitle
+import com.hermes.android.ui.design.HxSheetCell
 import com.hermes.android.ui.icons.filled.Forum
 import com.hermes.android.ui.viewmodel.GroupsViewModel
 
@@ -156,6 +163,8 @@ fun GroupsScreen(
 
 @Composable
 private fun GroupRowItem(room: GroupRooms.Room, onClick: () -> Unit) {
+@Composable
+private fun GroupRowItem(room: GroupRooms.Room, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -188,10 +197,12 @@ private fun NewGroupSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(start = HxSpace.screen, end = HxSpace.screen, bottom = HxSpace.xl),
+            contentPadding = PaddingValues(start = HxSpace.lg, end = HxSpace.lg, bottom = HxSpace.lg),
             verticalArrangement = Arrangement.spacedBy(HxSpace.xs),
         ) {
             item { SheetHeader(stringResource(R.string.new_group), onBack = null) }
@@ -218,31 +229,21 @@ private fun NewGroupSheet(
                     )
                 }
             }
-            items(profiles, key = { it.name }) { profile ->
+            itemsIndexed(profiles, key = { _, it -> it.name }) { index, profile ->
                 val checked = profile.name in picked
                 // A seventh pick is refused rather than silently dropping one of the six.
                 val enabled = checked || picked.size < GroupRooms.MAX_MEMBERS
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = enabled) {
-                            picked = if (checked) picked - profile.name else picked + profile.name
-                        }
-                        .padding(vertical = HxSpace.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(HxSpace.sm),
-                ) {
-                    Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-                    ProfileAvatar(profile.title, size = 32)
-                    Column(Modifier.weight(1f)) {
-                        Text(profile.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            "@" + GroupRooms.handleFor(profile),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                HxSheetCell(
+                    pos = cellPos(index, profiles.size),
+                    onClick = {
+                        picked = if (checked) picked - profile.name else picked + profile.name
+                    },
+                    enabled = enabled,
+                    leading = { Checkbox(checked = checked, onCheckedChange = null, enabled = enabled) },
+                    title = { HxSheetTitle(profile.title) },
+                    subtitle = { HxSheetSubtitle("@" + GroupRooms.handleFor(profile)) },
+                    trailing = { ProfileAvatar(profile.title, size = 32) },
+                )
             }
             error?.let {
                 item { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
