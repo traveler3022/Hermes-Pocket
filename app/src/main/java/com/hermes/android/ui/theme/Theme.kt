@@ -37,9 +37,10 @@ enum class AppFont(val key: String, val displayEn: String, val displayFa: String
 }
 
 enum class ColorTheme(val key: String, val displayEn: String, val displayFa: String) {
-    // Three families, each with a day and a night palette; the app's light/dark
+    // Four families, each with a day and a night palette; the app's light/dark
     // setting (or the phone's, on System) picks which one shows.
     CARBON("carbon", "Carbon", "کربن"),
+    CARBON_CLASSIC("carbon_classic", "Carbon Classic", "کربن کلاسیک"),
     LAJVARD("lajvard", "Lajvard", "لاجورد"),
     GRAPHITE("graphite", "Graphite", "گرافیت");
 
@@ -52,6 +53,7 @@ enum class ColorTheme(val key: String, val displayEn: String, val displayFa: Str
         fun fromKey(key: String): ColorTheme = when (key) {
             "lajvard", "hermes", "blue_eye", "claude", "aether" -> LAJVARD
             "graphite" -> GRAPHITE
+            "carbon_classic" -> CARBON_CLASSIC
             else -> CARBON
         }
     }
@@ -200,6 +202,40 @@ private val CarbonLightColors = lightColorScheme(
     surfaceDim = carbon_light_surfaceContainerHighest,
 )
 
+private val CarbonClassicLightColors = lightColorScheme(
+    primary = carbonclassic_light_primary,
+    onPrimary = carbonclassic_light_onPrimary,
+    primaryContainer = carbonclassic_light_primaryContainer,
+    onPrimaryContainer = carbonclassic_light_onPrimaryContainer,
+    secondary = carbonclassic_light_secondary,
+    onSecondary = carbonclassic_light_onSecondary,
+    secondaryContainer = carbonclassic_light_secondaryContainer,
+    onSecondaryContainer = carbonclassic_light_onSecondaryContainer,
+    tertiary = carbonclassic_light_tertiary,
+    onTertiary = carbonclassic_light_onTertiary,
+    tertiaryContainer = carbonclassic_light_tertiaryContainer,
+    onTertiaryContainer = carbonclassic_light_onTertiaryContainer,
+    error = carbonclassic_light_error,
+    onError = carbonclassic_light_onError,
+    errorContainer = carbonclassic_light_errorContainer,
+    onErrorContainer = carbonclassic_light_onErrorContainer,
+    background = carbonclassic_light_background,
+    onBackground = carbonclassic_light_onBackground,
+    surface = carbonclassic_light_surface,
+    onSurface = carbonclassic_light_onSurface,
+    surfaceVariant = carbonclassic_light_surfaceVariant,
+    onSurfaceVariant = carbonclassic_light_onSurfaceVariant,
+    outline = carbonclassic_light_outline,
+    outlineVariant = carbonclassic_light_outlineVariant,
+    surfaceContainerLowest = carbonclassic_light_surfaceContainerLowest,
+    surfaceContainerLow = carbonclassic_light_surfaceContainerLow,
+    surfaceContainer = carbonclassic_light_surfaceContainer,
+    surfaceContainerHigh = carbonclassic_light_surfaceContainerHigh,
+    surfaceContainerHighest = carbonclassic_light_surfaceContainerHighest,
+    surfaceBright = carbonclassic_light_surfaceContainerLowest,
+    surfaceDim = carbonclassic_light_surfaceContainerHighest,
+)
+
 private val GraphiteLightColors = lightColorScheme(
     primary = graphite_light_primary,
     onPrimary = graphite_light_onPrimary,
@@ -266,6 +302,40 @@ private val CarbonDarkColors = darkColorScheme(
     surfaceContainerHighest = carbon_dark_surfaceContainerHighest,
     surfaceBright = carbon_dark_surfaceContainerHighest,
     surfaceDim = carbon_dark_surfaceContainerLowest,
+)
+
+private val CarbonClassicDarkColors = darkColorScheme(
+    primary = carbonclassic_dark_primary,
+    onPrimary = carbonclassic_dark_onPrimary,
+    primaryContainer = carbonclassic_dark_primaryContainer,
+    onPrimaryContainer = carbonclassic_dark_onPrimaryContainer,
+    secondary = carbonclassic_dark_secondary,
+    onSecondary = carbonclassic_dark_onSecondary,
+    secondaryContainer = carbonclassic_dark_secondaryContainer,
+    onSecondaryContainer = carbonclassic_dark_onSecondaryContainer,
+    tertiary = carbonclassic_dark_tertiary,
+    onTertiary = carbonclassic_dark_onTertiary,
+    tertiaryContainer = carbonclassic_dark_tertiaryContainer,
+    onTertiaryContainer = carbonclassic_dark_onTertiaryContainer,
+    error = carbonclassic_dark_error,
+    onError = carbonclassic_dark_onError,
+    errorContainer = carbonclassic_dark_errorContainer,
+    onErrorContainer = carbonclassic_dark_onErrorContainer,
+    background = carbonclassic_dark_background,
+    onBackground = carbonclassic_dark_onBackground,
+    surface = carbonclassic_dark_surface,
+    onSurface = carbonclassic_dark_onSurface,
+    surfaceVariant = carbonclassic_dark_surfaceVariant,
+    onSurfaceVariant = carbonclassic_dark_onSurfaceVariant,
+    outline = carbonclassic_dark_outline,
+    outlineVariant = carbonclassic_dark_outlineVariant,
+    surfaceContainerLowest = carbonclassic_dark_surfaceContainerLowest,
+    surfaceContainerLow = carbonclassic_dark_surfaceContainerLow,
+    surfaceContainer = carbonclassic_dark_surfaceContainer,
+    surfaceContainerHigh = carbonclassic_dark_surfaceContainerHigh,
+    surfaceContainerHighest = carbonclassic_dark_surfaceContainerHighest,
+    surfaceBright = carbonclassic_dark_surfaceContainerHighest,
+    surfaceDim = carbonclassic_dark_surfaceContainerLowest,
 )
 
 private val GraphiteDarkColors = darkColorScheme(
@@ -394,6 +464,7 @@ fun Hermes2Theme(
         }
         else -> when (colorTheme) {
             ColorTheme.CARBON -> if (useDark) CarbonDarkColors else CarbonLightColors
+            ColorTheme.CARBON_CLASSIC -> if (useDark) CarbonClassicDarkColors else CarbonClassicLightColors
             ColorTheme.LAJVARD -> if (useDark) LajvardDarkColors else LajvardLightColors
             ColorTheme.GRAPHITE -> if (useDark) GraphiteDarkColors else GraphiteLightColors
         }
