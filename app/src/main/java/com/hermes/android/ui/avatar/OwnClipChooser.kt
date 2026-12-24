@@ -1,6 +1,8 @@
 package com.hermes.android.ui.avatar
 
 import android.content.Context
+import com.hermes.android.ui.design.HxSheetShape
+import com.hermes.android.ui.design.hxSheetColor
 import android.graphics.BitmapFactory
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -144,6 +146,8 @@ fun OwnClipChooserHost(
         ModalBottomSheet(
             onDismissRequest = { viewModel.cancelOwnClip() },
             sheetState = sheetState,
+            containerColor = hxSheetColor(),
+            shape = HxSheetShape,
         ) {
             Column(
                 modifier = Modifier

@@ -30,6 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hermes.android.ui.design.HxTone
+import com.hermes.android.ui.design.HxSheetShape
+import com.hermes.android.ui.design.hxSheetColor
 
 /*
  * A short list of actions on something, from a long press: a bottom sheet with a heading
@@ -47,6 +49,8 @@ internal fun ActionSheet(onDismiss: () -> Unit, content: @Composable ColumnScope
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
     ) {
         Column(
             modifier = Modifier

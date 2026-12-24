@@ -50,6 +50,8 @@ import com.hermes.android.ui.design.HermesEmptyState
 import com.hermes.android.ui.design.HermesScaffold
 import com.hermes.android.ui.design.HxRadius
 import com.hermes.android.ui.design.HxSpace
+import com.hermes.android.ui.design.HxSheetShape
+import com.hermes.android.ui.design.hxSheetColor
 import com.hermes.android.ui.design.HxTone
 import com.hermes.android.ui.icons.filled.History
 import com.hermes.android.ui.viewmodel.ForeignSessionsViewModel
@@ -228,6 +230,8 @@ private fun ForeignPreviewSheet(
     ModalBottomSheet(
         onDismissRequest = viewModel::closePreview,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = HxSpace.screen)) {
             Text(

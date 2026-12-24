@@ -42,6 +42,8 @@ import com.hermes.android.ui.design.HxIcons
 import com.hermes.android.ui.design.HermesEmptyState
 import com.hermes.android.ui.design.HxRadius
 import com.hermes.android.ui.design.HxSpace
+import com.hermes.android.ui.design.HxSheetShape
+import com.hermes.android.ui.design.hxSheetColor
 import com.hermes.android.ui.viewmodel.ChangesViewModel
 
 /**
@@ -76,7 +78,11 @@ fun ChangesSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

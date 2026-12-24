@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hermes.android.ui.design.HxSpace
+import com.hermes.android.ui.design.HxSheetShape
+import com.hermes.android.ui.design.hxSheetColor
 import com.hermes.android.ui.viewmodel.ContextViewModel
 
 /**
@@ -74,7 +76,11 @@ fun ContextSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

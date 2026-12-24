@@ -1,6 +1,8 @@
 package com.hermes.android.ui.screen
 
 import androidx.compose.foundation.layout.Arrangement
+import com.hermes.android.ui.design.HxSheetShape
+import com.hermes.android.ui.design.hxSheetColor
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,6 +63,8 @@ internal fun ToolsetSetupSheet(
     ModalBottomSheet(
         onDismissRequest = { viewModel.clearMessages(); onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
     ) {
         Column(
             Modifier

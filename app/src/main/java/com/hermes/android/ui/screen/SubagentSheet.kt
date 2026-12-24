@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import com.hermes.android.R
 import com.hermes.android.ui.design.HxRadius
 import com.hermes.android.ui.design.HxSpace
+import com.hermes.android.ui.design.HxSheetShape
+import com.hermes.android.ui.design.hxSheetColor
 import com.hermes.android.ui.design.HxTone
 import com.hermes.android.ui.viewmodel.SubagentViewModel
 
@@ -62,6 +64,8 @@ internal fun SubagentSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
     ) {
         Column(
             modifier = Modifier

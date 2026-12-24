@@ -68,6 +68,8 @@ import com.hermes.android.ui.design.GroupDivider
 import com.hermes.android.ui.design.HermesScaffold
 import com.hermes.android.ui.design.HxRadius
 import com.hermes.android.ui.design.HxSpace
+import com.hermes.android.ui.design.HxSheetShape
+import com.hermes.android.ui.design.hxSheetColor
 import com.hermes.android.ui.design.HxTone
 import com.hermes.android.ui.design.SectionHeader
 import com.hermes.android.ui.design.SettingRow
@@ -400,7 +402,11 @@ private fun RunSheet(run: OpsViewModel.Run, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val output = run.lines.joinToString("\n")
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss, sheetState = sheetState,
+        containerColor = hxSheetColor(),
+        shape = HxSheetShape,
+    ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = HxSpace.screen).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
