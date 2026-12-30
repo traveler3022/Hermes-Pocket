@@ -10,7 +10,8 @@
   <a href="#what-you-can-do">What you can do</a> •
   <a href="#getting-started">Getting started</a> •
   <a href="#how-it-works">How it works</a> •
-  <a href="#faq">FAQ</a>
+  <a href="#faq">FAQ</a> •
+  <a href="#contributing">Contributing</a>
 </p>
 
 <p align="center">
@@ -112,8 +113,8 @@ Everything lives in **Control Center**:
   step by step, and approve or revoke who may talk to it.
 - **Sessions and projects**: search old chats, browse them by project, clean up empty or old ones.
 - **Storage**: see what takes space across the whole app and clear what you don't need.
-- **Updates** for the app and for the Hermes core, **English and Persian**, seven color themes in light
-  and dark, and a choice of font.
+- **Updates** for the app and for the Hermes core, **English, Persian, Arabic, German, Russian, Japanese
+  and Chinese**, four color themes in light and dark, and a choice of font.
 
 ## Getting started
 
@@ -215,6 +216,22 @@ cd Hermes-Pocket
 Needs JDK 17 and Android SDK 36. Built with Kotlin, Jetpack Compose, Material 3, Hilt and OkHttp.
 Every push is built and tested on GitHub Actions.
 The screenshots above are drawn from the app's own UI code by the **README Screenshots** workflow.
+
+## Contributing
+
+Bug reports and pull requests are welcome. A few things that make them easier to take:
+
+- **Bugs**: open an issue with your Android version, phone model, which mode you use (Built-in Linux,
+  Termux or server), and the install or connection log. Never paste an API key or a token.
+- **Code**: keep a pull request to one change and say what you tried on a real phone. The layer check
+  (`bash scripts/check-layers.sh`) and the unit tests (`./gradlew :app:testDebugUnitTest`) must stay
+  green — CI runs both on every push.
+- **UI text**: strings live in `app/src/main/res/values*/strings_ui.xml`, one folder per language, not
+  in code. A new string goes into all seven language files.
+- **Screenshots**: the ones in this README are drawn by the **README Screenshots** workflow; don't edit
+  them by hand.
+- **Docs**: if you change a feature, update the README in the same pull request so it still describes
+  what the app actually does.
 
 ## License
 
