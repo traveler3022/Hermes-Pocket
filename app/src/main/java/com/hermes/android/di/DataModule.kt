@@ -43,6 +43,7 @@ import com.hermes.android.data.StorageCleaner
 import com.hermes.android.data.StorageFiles
 import com.hermes.android.data.StorageSpace
 import com.hermes.android.data.TaskRegistry
+import com.hermes.android.data.speech.ReadAloudController
 import com.hermes.android.domain.achievements.Achievements
 import com.hermes.android.domain.avatar.AgentAvatarStore
 import com.hermes.android.domain.session.ArchivedChats
@@ -87,6 +88,7 @@ import com.hermes.android.domain.session.SessionCheckpoints
 import com.hermes.android.domain.session.SessionContext
 import com.hermes.android.domain.setup.ProviderSetup
 import com.hermes.android.domain.setup.SetupProgress
+import com.hermes.android.domain.speech.ReadAloud
 import com.hermes.android.domain.storage.FileCleaner
 import com.hermes.android.domain.storage.JunkCleaner
 import com.hermes.android.domain.storage.SpaceExplorer
@@ -264,4 +266,8 @@ abstract class DataModule {
 
     @Binds
     abstract fun bindCodeTokenizer(impl: PrismTokenizer): CodeTokenizer
+
+    @Binds
+    @Singleton
+    abstract fun bindReadAloud(impl: ReadAloudController): ReadAloud
 }

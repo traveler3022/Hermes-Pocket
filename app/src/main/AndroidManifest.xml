@@ -57,6 +57,10 @@
         <package android:name="com.termux" />
         <package android:name="com.termux.api" />
         <package android:name="com.termux.boot" />
+        <!-- Read aloud: Android 11+ needs the TTS engine visible to bind TextToSpeech. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
