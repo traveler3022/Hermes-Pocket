@@ -21,6 +21,8 @@ data class ModelPickerUiState(
     val activeModel: String? = null,
     val activeProvider: String? = null,
     val isLoading: Boolean = false,
+    /** A manual refresh is running (the sheet's header shows a spinner instead of the refresh icon). */
+    val refreshing: Boolean = false,
     // Starred models pinned atop the sheet (local prefs per server, max ModelFavorites.MAX).
     val favorites: List<ModelFavorite> = emptyList(),
     val confirm: ModelSwitchConfirm? = null,
@@ -52,6 +54,14 @@ class ModelPickerViewModel @Inject constructor(
     private var loadJob: Job? = null
     private var loadingSessionId: String? = null
     private var hasActiveLoad: Boolean = false
+
+    /** One manual refresh in flight; the sheet's header button shows a spinner while it runs. */
+    private var refreshForce: Boolean = false
+
+    /** The last catalogue fetch that landed: its session and time, so reopening the sheet within [CATALOG_TTL_MS]
+     * uses the cached list and only a manual refresh (or age/session change) re-fetches. */
+    private var lastCatalogMs: Long = 0
+    private var lastCatalogSession: String? = null
 
     /** The server the shown stars belong to: a provider name only means something on its own server. */
     private var server: String = servers.current()
@@ -94,18 +104,26 @@ class ModelPickerViewModel @Inject constructor(
         _uiState.update { it.copy(favorites = mine) }
     }
 
-    /** [liveSessionId]: the open chat — its running model is reported instead of config.yaml's default. */
+    /**
+     * [liveSessionId]: the open chat — its running model is reported instead of config.yaml's default.
+     * Re-fetches when the session changed, the catalogue is older than [CATALOG_TTL_MS], or a manual
+     * [refresh] asked for it; otherwise serves the cached list (model.options is ~1s on every call).
+     */
     fun load(liveSessionId: String?) {
         val sid = liveSessionId?.takeIf { it.isNotBlank() }
-        if (hasActiveLoad && loadJob?.isActive == true && loadingSessionId == sid) return
-        _uiState.update { it.copy(isLoading = true) }
+        if (hasActiveLoad && loadJob?.isActive == true && loadingSessionId == sid && !refreshForce) return
+        val refreshNow = refreshForce || sid != lastCatalogSession ||
+            System.currentTimeMillis() - lastCatalogMs > CATALOG_TTL_MS
+        _uiState.update { it.copy(isLoading = true, refreshing = refreshNow) }
         loadJob?.cancel()
         loadingSessionId = sid
         hasActiveLoad = true
         val catalogServer = server
         loadJob = viewModelScope.launch {
             try {
-                val catalog = modelSwitcher.loadCatalog(sid)
+                val catalog = modelSwitcher.loadCatalog(sid, refresh = refreshNow)
+                lastCatalogMs = System.currentTimeMillis()
+                lastCatalogSession = sid
                 adoptLegacyFavorites(catalogServer, catalog.models)
                 _uiState.update { state ->
                     // A queued mid-turn pick isn't on the agent yet, and config.yaml's
@@ -116,17 +134,26 @@ class ModelPickerViewModel @Inject constructor(
                         activeModel = catalog.model.takeIf { adopt } ?: state.activeModel,
                         activeProvider = catalog.provider.takeIf { adopt } ?: state.activeProvider,
                         isLoading = false,
+                        refreshing = false,
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Timber.w(e, "[ModelPicker] Failed to load models")
-                _uiState.update { it.copy(isLoading = false) }
+                _uiState.update { it.copy(isLoading = false, refreshing = false) }
             } finally {
+                refreshForce = false
                 if (loadingSessionId == sid) hasActiveLoad = false
             }
         }
+    }
+
+    /** Manual "Refresh" from the sheet header: busts Hermes' catalogue cache and re-fetches. */
+    fun refresh() {
+        // Refresh whatever the sheet was last showing (the open chat if it had one).
+        refreshForce = true
+        load(loadingSessionId?.takeIf { it.isNotBlank() } ?: lastCatalogSession)
     }
 
     /** [confirmed]: re-send of a pick the user confirmed ([confirmSwitch]). */
@@ -157,9 +184,10 @@ class ModelPickerViewModel @Inject constructor(
                             },
                         )
                     }
-                    // Queued mid-turn: refetching now would repaint the model still
-                    // running. session.info re-syncs once it lands.
-                    if (!outcome.deferred) load(live)
+                    // No refetch here: the pick just landed, the cached catalogue is still the
+                    // one this pick came from, and session.info re-syncs the running model via
+                    // onSessionModel once it lands. A manual refresh (or the 5-min TTL on the
+                    // next open) keeps the list fresh on the server's side.
                 }
             }
         }
@@ -200,5 +228,8 @@ class ModelPickerViewModel @Inject constructor(
 
     private companion object {
         const val KEY_FAVORITES = "favorite_models"
+
+        /** Re-fetch the catalogue when the last fetch is older than this (ms). */
+        const val CATALOG_TTL_MS = 5 * 60_000L
     }
 }

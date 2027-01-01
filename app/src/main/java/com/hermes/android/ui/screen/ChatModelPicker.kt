@@ -114,6 +114,8 @@ internal fun ChatModelPicker(
             onToggleFavorite = viewModel::toggleFavorite,
             onReasoningLevelChange = onReasoningLevelChange,
             onDismiss = onDismissSheet,
+            refreshing = state.refreshing,
+            onRefresh = viewModel::refresh,
         )
     }
 }

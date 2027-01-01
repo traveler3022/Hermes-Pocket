@@ -56,13 +56,17 @@ class ModelSwitcher @Inject constructor(
     private val modelSlots: ModelSlots,
 ) {
 
-    /** [liveSessionId]: an open chat — the gateway then reports THAT session's model, else config.yaml's default. */
-    suspend fun loadCatalog(liveSessionId: String? = null): ModelCatalog {
+    /**
+     * [liveSessionId]: an open chat — the gateway then reports THAT session's model, else config.yaml's default.
+     * [refresh]: re-probe providers and bust the catalogue cache (Hermes' `model.options` `refresh`).
+     */
+    suspend fun loadCatalog(liveSessionId: String? = null, refresh: Boolean = false): ModelCatalog {
         val sid = liveSessionId?.takeIf { it.isNotBlank() }
-        val result = gatewayClient.request(
-            GatewayMethods.MODEL_OPTIONS,
-            if (sid != null) mapOf("session_id" to JsonPrimitive(sid)) else emptyMap(),
-        )
+        val params = buildJsonObject {
+            if (sid != null) put("session_id", sid)
+            if (refresh) put("refresh", true)
+        }.toMap()
+        val result = gatewayClient.request(GatewayMethods.MODEL_OPTIONS, params)
         val obj = result as? JsonObject
         fun text(key: String) = (obj?.get(key) as? JsonPrimitive)?.contentOrNull
         return ModelCatalog(parseModelOptions(result), text("model"), text("provider"))

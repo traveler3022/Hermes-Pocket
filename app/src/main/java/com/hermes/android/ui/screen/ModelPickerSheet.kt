@@ -7,14 +7,21 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -24,9 +31,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.hermes.android.R
 import com.hermes.android.ui.design.HxCellPos
 import com.hermes.android.ui.design.HxSpace
@@ -45,6 +57,51 @@ private const val SEARCH_THRESHOLD = 12
 
 /** Composer chip label: the model id without its vendor prefix ("anthropic/claude-x" → "claude-x"). */
 internal fun shortModelName(model: String): String = model.substringAfterLast('/')
+
+/**
+ * The sheet's centred main header with a manual refresh button on the right
+ * (the chat picker's "Refresh", mirroring AntiGem's picker header: a spinner
+ * while the refresh runs). Same look as [HxSheetHeader]: centred title, round
+ * button at the end.
+ */
+@Composable
+private fun SheetHeaderWithRefresh(
+    title: String,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+) {
+    Box(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(bottom = HxSpace.sm),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 56.dp),
+        )
+        IconButton(
+            onClick = onRefresh,
+            enabled = !refreshing,
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(40.dp),
+        ) {
+            if (refreshing) {
+                CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    Icons.Default.Refresh,
+                    contentDescription = stringResource(R.string.refresh),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
 
 /**
  * Chat model sheet, opened from the composer's model chip: starred models
@@ -72,6 +129,10 @@ internal fun ModelPickerSheet(
     /** Adds an "Automatic" row on top that hands the choice back to Hermes. */
     autoOption: (() -> Unit)? = null,
     autoSelected: Boolean = false,
+    /** A manual refresh is running — the main header shows a small spinner. */
+    refreshing: Boolean = false,
+    /** Manual refresh button on the main header (null hides it, e.g. aux/MoA/cron pickers). */
+    onRefresh: (() -> Unit)? = null,
 ) {
     var page by remember { mutableStateOf<ModelSheetPage>(ModelSheetPage.Main) }
     var query by remember { mutableStateOf("") }
@@ -105,7 +166,17 @@ internal fun ModelPickerSheet(
         ) {
             when (val current = page) {
                 ModelSheetPage.Main -> {
-                    item { SheetHeader(title ?: stringResource(R.string.model), onBack = null) }
+                    item {
+                        if (onRefresh != null) {
+                            SheetHeaderWithRefresh(
+                                title = title ?: stringResource(R.string.model),
+                                refreshing = refreshing,
+                                onRefresh = onRefresh,
+                            )
+                        } else {
+                            SheetHeader(title ?: stringResource(R.string.model), onBack = null)
+                        }
+                    }
                     if (autoOption != null) {
                         item {
                             ChoiceRow(
