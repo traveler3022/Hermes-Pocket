@@ -128,6 +128,12 @@ android {
         jvmArgs("-Xmx2g", "-XX:MaxMetaspaceSize=512m")
         // Robolectric needs this to find its resources
         systemProperty("robolectric.logging.enabled", "false")
+        // repo1.maven.org intermittently drops raw HttpURLConnection fetches on CI runners;
+        // use Google's GCS Maven Central mirror so android-all-instrumented downloads reliably.
+        systemProperty(
+            "robolectric.dependency.repo.url",
+            "https://maven-central.storage-download.googleapis.com/maven2",
+        )
         // One line per test in the CI log, so a green run shows what ran.
         testLogging { events("passed", "skipped", "failed") }
     }
