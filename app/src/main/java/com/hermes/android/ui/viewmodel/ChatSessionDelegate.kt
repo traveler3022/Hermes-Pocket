@@ -29,6 +29,25 @@ internal class ChatSessionDelegate(
     /** Turn ends the open chat has seen, bumped by [onTurnEnded]; lets [recover] tell a snapshot is older than one. */
     private var turnEnds = 0
 
+    internal data class CachedTranscript(val messages: List<ChatMessage>, val cwd: String?)
+
+    private val recentTranscripts = object : LinkedHashMap<String, CachedTranscript>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedTranscript>?): Boolean = size > 10
+    }
+
+    fun rememberTranscript(scopeKey: String, liveId: String?, storedId: String?, messages: List<ChatMessage>, cwd: String?) {
+        val settled = messages.filterNot { it is ChatMessage.Assistant && it.isStreaming }
+        if (settled.isEmpty()) return
+        val entry = CachedTranscript(settled, cwd)
+        synchronized(recentTranscripts) {
+            liveId?.takeIf { it.isNotBlank() }?.let { recentTranscripts["$scopeKey|$it"] = entry }
+            storedId?.takeIf { it.isNotBlank() }?.let { recentTranscripts["$scopeKey|$it"] = entry }
+        }
+    }
+
+    fun cachedTranscript(scopeKey: String, sessionId: String): CachedTranscript? =
+        synchronized(recentTranscripts) { recentTranscripts["$scopeKey|$sessionId"] }
+
     /** The open chat's message.complete was handled. */
     fun onTurnEnded() {
         turnEnds++
@@ -75,6 +94,7 @@ internal class ChatSessionDelegate(
         state: MutableStateFlow<ChatUiState>,
         sessionId: String,
         isLiveId: Boolean = false,
+        cacheScope: String = "",
     ): Boolean? {
         try {
             // A live id always 4007s on session.resume first; go straight to activate.
@@ -85,31 +105,46 @@ internal class ChatSessionDelegate(
             // The reply's info has the chat's folder. Set with the history, whose relative
             // `::preview` pages are read from it as soon as they show; until the next
             // session.info they were read from the folder of the chat open before.
-            val cwd = ((attached.raw["info"] as? JsonObject)?.get("cwd") as? JsonPrimitive)
+            val infoObj = attached.raw["info"] as? JsonObject
+            val cwd = (infoObj?.get("cwd") as? JsonPrimitive)
                 ?.contentOrNull?.takeIf { it.isNotBlank() }
-            state.update { it.copy(
-                activeSessionId = liveSessionId,
-                sessionCwd = cwd,
-                // A drawer row hands over the stored id itself; a live id
-                // (notification tap) resolves to itself and names no key.
-                activeSessionKey = attached.storedId ?: sessionId.takeIf { it != liveSessionId },
-                messages = watchDrop("resume", it.messages, history),
-                errorEvent = null,
-                sessionLoadedAt = System.currentTimeMillis(),
-                activeTodos = emptyList(),
-                // Other chats' approvals stay queued. This chat's are dropped: the resume
-                // re-delivers those still open (open_requests below).
-                pendingApprovals = ApprovalQueue.withoutChat(
-                    it.pendingApprovals,
-                    liveSessionId,
-                    attached.storedId ?: sessionId.takeIf { sid -> sid != liveSessionId },
-                ),
-                // isSending is this chat's own turn, not the one of the chat we
-                // just left: a busy chat (opened from its "working"
-                // notification, say) shows the stop button, an idle one send.
-                isSending = running,
-                thinkingStatus = "",
-            ) }
+            val approvalMode = (infoObj?.get("approval_mode") as? JsonPrimitive)
+                ?.contentOrNull?.takeIf { it.isNotBlank() }
+            val resolvedKey = attached.storedId ?: sessionId.takeIf { it != liveSessionId }
+            if (history.isNotEmpty() && cacheScope.isNotEmpty()) {
+                rememberTranscript(cacheScope, liveSessionId, resolvedKey ?: sessionId, history, cwd)
+            }
+            state.update {
+                val nextMessages = when {
+                    history.isNotEmpty() -> watchDrop("resume", it.messages, mergeRecoveredTranscript(history, it.messages))
+                    it.activeSessionId == sessionId && it.messages.isNotEmpty() -> it.messages
+                    else -> watchDrop("resume", it.messages, history)
+                }
+                it.copy(
+                    activeSessionId = liveSessionId,
+                    sessionCwd = cwd ?: it.sessionCwd.takeIf { _ -> it.activeSessionId == sessionId },
+                    approvalMode = approvalMode ?: it.approvalMode,
+                    // A drawer row hands over the stored id itself; a live id
+                    // (notification tap) resolves to itself and names no key.
+                    activeSessionKey = resolvedKey,
+                    messages = nextMessages,
+                    errorEvent = null,
+                    sessionLoadedAt = System.currentTimeMillis(),
+                    activeTodos = emptyList(),
+                    // Other chats' approvals stay queued. This chat's are dropped: the resume
+                    // re-delivers those still open (open_requests below).
+                    pendingApprovals = ApprovalQueue.withoutChat(
+                        it.pendingApprovals,
+                        liveSessionId,
+                        resolvedKey,
+                    ),
+                    // isSending is this chat's own turn, not the one of the chat we
+                    // just left: a busy chat (opened from its "working"
+                    // notification, say) shows the stop button, an idle one send.
+                    isSending = running,
+                    thinkingStatus = "",
+                )
+            }
             loadReasoningLevel()
             // Questions the agent is still blocked on come back with the resume.
             (attached.raw["open_requests"] as? kotlinx.serialization.json.JsonArray)

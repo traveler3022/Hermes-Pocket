@@ -49,6 +49,8 @@ class ModelPickerViewModel @Inject constructor(
 
     /** Live id + pick of a switch the gateway queued for the next turn (`deferred`). */
     private var pendingSwitch: Pair<String, ModelOption>? = null
+    private var switchSeq: Long = 0
+    private var switchingInFlight: Boolean = false
 
     /** The in-flight catalogue fetch; a newer [load] supersedes it so a slow stale reply can't land last. */
     private var loadJob: Job? = null
@@ -90,6 +92,7 @@ class ModelPickerViewModel @Inject constructor(
         lastCatalogSession = null
         lastCatalogServer = null
         pendingSwitch = null
+        switchingInFlight = false
         _uiState.update { it.copy(models = emptyList(), activeModel = null, activeProvider = null) }
     }
 
@@ -185,6 +188,12 @@ class ModelPickerViewModel @Inject constructor(
     /** [confirmed]: re-send of a pick the user confirmed ([confirmSwitch]). */
     fun select(model: ModelOption, liveSessionId: String?, storedSessionId: String?, confirmed: Boolean = false) {
         val live = liveSessionId?.takeIf { it.isNotBlank() }
+        val seq = ++switchSeq
+        val prevModel = _uiState.value.activeModel
+        val prevProvider = _uiState.value.activeProvider
+        switchingInFlight = true
+        // Optimistic chip update so slow custom-provider validation never freezes the UI label.
+        _uiState.update { it.copy(activeModel = model.modelId, activeProvider = model.provider) }
         viewModelScope.launch {
             val outcome = try {
                 modelSwitcher.switch(model.provider, model.modelId, live, storedSessionId, confirmed)
@@ -192,10 +201,18 @@ class ModelPickerViewModel @Inject constructor(
                 Timber.e(e, "[ModelPicker] Failed to select model")
                 ModelSwitchOutcome.Failed("Failed to select model: ${e.message}")
             }
+            if (seq != switchSeq) return@launch
+            switchingInFlight = false
             when (outcome) {
-                is ModelSwitchOutcome.Failed -> _uiState.update { it.copy(notice = outcome.message) }
+                is ModelSwitchOutcome.Failed -> _uiState.update {
+                    it.copy(activeModel = prevModel, activeProvider = prevProvider, notice = outcome.message)
+                }
                 is ModelSwitchOutcome.NeedsConfirm -> _uiState.update {
-                    it.copy(confirm = ModelSwitchConfirm(model, live, storedSessionId, outcome.message))
+                    it.copy(
+                        activeModel = prevModel,
+                        activeProvider = prevProvider,
+                        confirm = ModelSwitchConfirm(model, live, storedSessionId, outcome.message),
+                    )
                 }
                 is ModelSwitchOutcome.Applied -> {
                     pendingSwitch = if (outcome.deferred && live != null) live to model else null
@@ -210,10 +227,6 @@ class ModelPickerViewModel @Inject constructor(
                             },
                         )
                     }
-                    // No refetch here: the pick just landed, the cached catalogue is still the
-                    // one this pick came from, and session.info re-syncs the running model via
-                    // onSessionModel once it lands. A manual refresh (or the 5-min TTL on the
-                    // next open) keeps the list fresh on the server's side.
                 }
             }
         }
@@ -245,7 +258,7 @@ class ModelPickerViewModel @Inject constructor(
      * of truth, which also reports a queued pick while it is pending.
      */
     fun onSessionModel(liveSessionId: String?, model: String, provider: String?) {
-        if (liveSessionId.isNullOrBlank() || model.isBlank()) return
+        if (liveSessionId.isNullOrBlank() || model.isBlank() || switchingInFlight) return
         if (pendingSwitch?.first == liveSessionId) pendingSwitch = null
         _uiState.update {
             it.copy(activeModel = model, activeProvider = provider?.takeIf { p -> p.isNotBlank() } ?: it.activeProvider)

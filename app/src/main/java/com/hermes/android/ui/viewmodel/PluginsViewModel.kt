@@ -35,9 +35,12 @@ import kotlinx.serialization.json.contentOrNull
 class PluginsViewModel @Inject constructor(
     private val gatewayClient: GatewayClient,
     private val catalog: com.hermes.android.domain.tools.PluginCatalog,
+    private val screenCache: com.hermes.android.domain.cache.ScreenCache,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(PluginsUiState())
+    private val _uiState = MutableStateFlow(
+        PluginsUiState(plugins = screenCache.get<List<PluginItem>>("plugins").orEmpty()),
+    )
     val uiState: StateFlow<PluginsUiState> = _uiState.asStateFlow()
 
     init {
@@ -46,13 +49,14 @@ class PluginsViewModel @Inject constructor(
 
     fun loadPlugins() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true)
+            _uiState.value = _uiState.value.copy(isLoading = _uiState.value.plugins.isEmpty(), errorMessage = null)
             try {
                 val params = buildJsonObject {
                     put("action", "list")
                 }
                 val result = gatewayClient.request(GatewayMethods.PLUGINS_MANAGE, params.toMap())
                 val plugins = parsePlugins(result)
+                screenCache.put("plugins", plugins)
                 _uiState.value = _uiState.value.copy(
                     plugins = plugins,
                     isLoading = false,

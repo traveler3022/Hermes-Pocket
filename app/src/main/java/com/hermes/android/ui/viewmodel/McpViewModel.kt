@@ -41,9 +41,14 @@ import javax.inject.Inject
 class McpViewModel @Inject constructor(
     private val gatewayClient: GatewayClient,
     private val serverSwitch: com.hermes.android.domain.tools.McpServerSwitch,
+    private val screenCache: com.hermes.android.domain.cache.ScreenCache,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(McpUiState())
+    private val _uiState = MutableStateFlow(
+        screenCache.get<Pair<List<McpServer>, List<McpCatalogEntry>>>("mcp")
+            ?.let { (s, c) -> McpUiState(servers = s, catalog = c) }
+            ?: McpUiState(),
+    )
     val uiState: StateFlow<McpUiState> = _uiState.asStateFlow()
 
     private var signInJob: Job? = null
@@ -76,6 +81,7 @@ class McpViewModel @Inject constructor(
                 val kept = _uiState.value.probes.filter { (name, probe) ->
                     servers.any { it.name == name && it.fingerprint == probe.fingerprint }
                 }
+                screenCache.put("mcp", servers to catalog)
                 _uiState.update { it.copy(servers = servers, catalog = catalog, probes = kept, isLoading = false) }
                 // Each probe is a real connect (a stdio server gets spawned), so a result is
                 // reused for five minutes, like the desktop's probe cache.

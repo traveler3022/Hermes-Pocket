@@ -345,6 +345,7 @@ private fun HermesNavHost(
                 onNavigateToKanban = { navController.navigate("kanban") },
                 onNavigateToMedia = { navController.navigate("media") },
                 onNavigateToAvatarStudio = { navController.navigate("avatar-studio") },
+                onNavigateToDesktop = { navController.navigate("linux/desktop") },
                 sharedText = shared,
                 onSharedTextTaken = onSharedTextTaken,
                 resumeSessionId = resumeId,

@@ -220,6 +220,30 @@ class ModelPickerViewModelTest {
     }
 
     @Test
+    fun `selecting a model updates active model optimistically and rolls back on failure or confirm`() = runTest {
+        coEvery { switcher.loadCatalog(any(), any()) } returns catalogA
+        val pendingSwitch = CompletableDeferred<ModelSwitchOutcome>()
+        coEvery { switcher.switch(modelB.provider, modelB.modelId, "s1", "stored-1", false) } coAnswers {
+            pendingSwitch.await()
+        }
+        val vm = createViewModel()
+        vm.load("s1")
+
+        vm.select(modelB, liveSessionId = "s1", storedSessionId = "stored-1")
+        // Immediate optimistic label before the gateway answers.
+        assertEquals(modelB.modelId, vm.uiState.value.activeModel)
+        assertEquals(modelB.provider, vm.uiState.value.activeProvider)
+        // Stale session.info while in flight must not flicker back to the old model.
+        vm.onSessionModel("s1", modelA.modelId, modelA.provider)
+        assertEquals(modelB.modelId, vm.uiState.value.activeModel)
+
+        pendingSwitch.complete(ModelSwitchOutcome.NeedsConfirm("Expensive model"))
+        // Rolls back until the user confirms.
+        assertEquals(modelA.modelId, vm.uiState.value.activeModel)
+        assertEquals(modelA.provider, vm.uiState.value.activeProvider)
+    }
+
+    @Test
     fun `switching servers clears cached catalogue and refetches for the new server`() = runTest {
         coEvery { switcher.loadCatalog(null, false) } returns catalogA
         val vm = createViewModel()

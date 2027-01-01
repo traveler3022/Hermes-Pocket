@@ -707,6 +707,14 @@ internal class CanonicalGatewayProtocol(
                     }
                 }
             }
+            "approvals.mode", "approval_mode" -> {
+                if (params["session_id"].sessionIdOrNull() == null) {
+                    return withLiveSession(profile, currentSessionId, rawSend) { targetSid ->
+                        val wire = params + ("session_id" to JsonPrimitive(targetSid))
+                        observeResult(GatewayMethods.CONFIG_SET, wire, rawSend(GatewayMethods.CONFIG_SET, wire, false))
+                    }
+                }
+            }
         }
         return observeResult(GatewayMethods.CONFIG_SET, params, rawSend(GatewayMethods.CONFIG_SET, params, true))
     }

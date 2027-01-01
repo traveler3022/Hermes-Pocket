@@ -78,6 +78,16 @@ class ChatViewModel @Inject constructor(
     /** Kanban is here: switched on in Settings › General, on a runtime that has it. */
     val kanbanAvailable: Boolean get() = kanban?.available == true
 
+    /** Built-in Linux runs an X/Chromium desktop reachable from the chat controls menu. */
+    val isBuiltInLinux: Boolean
+        get() = hermesRuntime.type !in setOf(
+            com.hermes.android.runtime.RuntimeType.REMOTE,
+            com.hermes.android.runtime.RuntimeType.TERMUX,
+        )
+
+    private fun transcriptCacheScope(): String =
+        "${hermesRuntime.type}:${hermesRuntime.getWebSocketUrl()}:${profiles?.active?.value.orEmpty()}"
+
     /** The Kanban switch, so the drawer follows it at once. */
     val kanbanSwitchedOn: StateFlow<Boolean> = kanban?.switchedOn ?: MutableStateFlow(false)
 
@@ -252,6 +262,44 @@ class ChatViewModel @Inject constructor(
                 Timber.e(e, "[Chat] Failed to set reasoning level")
                 _uiState.update { it.copy(errorEvent = ErrorEvent.Warning("Failed to set reasoning: ${e.message}")) }
             }
+        }
+    }
+
+    fun setApprovalMode(mode: String) {
+        val prev = _uiState.value.approvalMode
+        if (mode == prev) return
+        _uiState.update { it.copy(approvalMode = mode) }
+        viewModelScope.launch {
+            try {
+                val sid = _uiState.value.activeSessionId
+                gatewayClient.request(
+                    GatewayMethods.CONFIG_SET,
+                    buildMap {
+                        put("key", JsonPrimitive("approvals.mode"))
+                        put("value", JsonPrimitive(mode))
+                        if (!sid.isNullOrBlank()) put("session_id", JsonPrimitive(sid))
+                    },
+                )
+            } catch (e: Exception) {
+                Timber.e(e, "[Chat] Failed to set approvals.mode")
+                _uiState.update {
+                    it.copy(
+                        approvalMode = prev,
+                        errorEvent = ErrorEvent.Warning("Failed to set approval mode: ${e.message}"),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun refreshContextPercent(liveSessionId: String?) {
+        val sid = liveSessionId?.takeIf { it.isNotBlank() } ?: return
+        val contextRepo = sessionRepository as? com.hermes.android.domain.session.SessionContext ?: return
+        viewModelScope.launch {
+            val pct = runCatching {
+                contextRepo.contextBreakdown(sid).let { b -> b.percent.takeIf { b.max > 0 } }
+            }.getOrNull()
+            _uiState.update { if (it.activeSessionId == sid) it.copy(contextPercent = pct) else it }
         }
     }
 
@@ -452,21 +500,53 @@ class ChatViewModel @Inject constructor(
     }
 
     fun resumeSession(sessionId: String) {
+        val current = _uiState.value
+        val alreadyOpen = (sessionId == current.activeSessionId || sessionId == current.activeSessionKey) &&
+            gatewayClient.connectionState.value is ConnectionState.Connected &&
+            (current.messages.isNotEmpty() || current.sessionLoadedAt > 0L)
+        if (alreadyOpen) {
+            current.activeSessionId?.let { backgroundSessions.markRead(it) }
+            liveIdsFor(sessionId).forEach { backgroundSessions.markRead(it) }
+            return
+        }
+        val scopeKey = transcriptCacheScope()
+        sessionDelegate.rememberTranscript(
+            scopeKey,
+            current.activeSessionId,
+            current.activeSessionKey,
+            current.messages,
+            current.sessionCwd,
+        )
         requestedSessionId = sessionId
         newChatOnConnect = false
         // An edit belongs to the chat it started in.
-        if (_uiState.value.editingMessageId != null) cancelEditing()
+        if (current.editingMessageId != null) cancelEditing()
         autoPickJob?.cancel()
         // Only the latest pick may land; an older one finishing late would
         // replace the chat the user just chose.
         resumeJob?.cancel()
+        sessionDelegate.cachedTranscript(scopeKey, sessionId)?.let { cached ->
+            _uiState.update {
+                it.copy(
+                    activeSessionId = sessionId,
+                    activeSessionKey = sessionId,
+                    messages = cached.messages,
+                    sessionCwd = cached.cwd,
+                    isSending = false,
+                    thinkingStatus = "",
+                    contextPercent = null,
+                    errorEvent = null,
+                )
+            }
+        } ?: _uiState.update { it.copy(contextPercent = null) }
         resumeJob = viewModelScope.launch {
             streamingDelegate.reset()
             // Reopening the chat on screen (back from the background, a reconnect)
             // or one known by its live id: not a stored id from the drawer.
-            val isLiveId = sessionId == _uiState.value.activeSessionId || sessionId in storedIdByLiveId
-            val running = sessionDelegate.resume(_uiState, sessionId, isLiveId)
+            val isLiveId = sessionId == current.activeSessionId || sessionId in storedIdByLiveId
+            val running = sessionDelegate.resume(_uiState, sessionId, isLiveId, scopeKey)
             val opened = running != null
+            if (opened) refreshContextPercent(_uiState.value.activeSessionId)
             // Joined mid-turn: its start went by before this chat was open, so
             // the reply is fetched once the turn ends. An idle chat drops the
             // flag the previous chat may have left behind.
@@ -1182,6 +1262,16 @@ class ChatViewModel @Inject constructor(
                 ) }
                 event.finalAssistantRowId?.let { rowId -> bindFinalReplyRow(rowId, event.text) }
                 streamingDelegate.reset()
+                _uiState.value.let { st ->
+                    sessionDelegate.rememberTranscript(
+                        transcriptCacheScope(),
+                        st.activeSessionId,
+                        st.activeSessionKey,
+                        st.messages,
+                        st.sessionCwd,
+                    )
+                    refreshContextPercent(st.activeSessionId)
+                }
                 if (recoverOnTurnEnd || replyOnlyInHistory) {
                     recoverOnTurnEnd = false
                     val sid = _uiState.value.activeSessionId
@@ -1364,6 +1454,9 @@ class ChatViewModel @Inject constructor(
                 (event.info["reasoning_effort"] as? JsonPrimitive)?.contentOrNull
                     ?.takeIf { it.isNotBlank() }
                     ?.let { effort -> _uiState.update { it.copy(reasoningLevel = effort) } }
+                (event.info["approval_mode"] as? JsonPrimitive)?.contentOrNull
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { mode -> _uiState.update { it.copy(approvalMode = mode) } }
                 (event.info["cwd"] as? JsonPrimitive)?.contentOrNull
                     ?.takeIf { it.isNotBlank() && event.sessionId == _uiState.value.activeSessionId }
                     ?.let { cwd -> _uiState.update { it.copy(sessionCwd = cwd) } }

@@ -32,9 +32,12 @@ import kotlinx.serialization.json.contentOrNull
 class SkillsViewModel @Inject constructor(
     private val gatewayClient: GatewayClient,
     private val admin: com.hermes.android.domain.tools.SkillsAdmin,
+    private val screenCache: com.hermes.android.domain.cache.ScreenCache,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SkillsUiState())
+    private val _uiState = MutableStateFlow(
+        SkillsUiState(skills = screenCache.get<List<SkillItem>>("skills").orEmpty()),
+    )
     val uiState: StateFlow<SkillsUiState> = _uiState.asStateFlow()
 
     init {
@@ -43,7 +46,7 @@ class SkillsViewModel @Inject constructor(
 
     fun loadSkills() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true)
+            _uiState.value = _uiState.value.copy(isLoading = _uiState.value.skills.isEmpty(), errorMessage = null)
             try {
                 // Fix S10F01: skills.manage requires {action: "list"} param
                 val params = buildJsonObject {
@@ -71,6 +74,7 @@ class SkillsViewModel @Inject constructor(
                         )
                     }.sortedWith(compareBy({ it.category }, { it.name }))
                 }
+                screenCache.put("skills", skills)
                 _uiState.value = _uiState.value.copy(
                     skills = skills,
                     isLoading = false,
@@ -295,6 +299,7 @@ class SkillsViewModel @Inject constructor(
                 }
                 val result = gatewayClient.request(GatewayMethods.SKILLS_MANAGE, params.toMap())
                 val skills = parseSearchResults(result)
+                screenCache.put("skills", skills)
                 _uiState.value = _uiState.value.copy(
                     skills = skills,
                     isLoading = false,

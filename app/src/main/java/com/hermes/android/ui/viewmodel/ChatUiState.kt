@@ -245,6 +245,10 @@ data class ChatUiState(
     // Reasoning effort (agent.reasoning_effort) — quick-switchable from the
     // chat input bar, mirrors the same setting in Settings > General.
     val reasoningLevel: String = "medium",
+    /** Profile-wide command approval mode (`manual` | `smart` | `off`), synced from `session.info`. */
+    val approvalMode: String = "manual",
+    /** Active session's context window occupancy (0..100), refreshed off-path after turns/resume. */
+    val contextPercent: Int? = null,
     // The open chat's model from its latest session.info (reports a queued
     // mid-turn pick while pending). [sessionInfoSeq] bumps on every event so a
     // repeat of the same model still re-syncs the picker.

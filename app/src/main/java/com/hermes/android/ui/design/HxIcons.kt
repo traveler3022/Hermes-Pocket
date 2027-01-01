@@ -447,6 +447,17 @@ object HxIcons {
             "M8 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z",
         )
     }
+
+    /** lucide `settings-2` */
+    val Sliders: ImageVector by lazy {
+        lucideIcon(
+            name = "Sliders",
+            "M20 7h-9",
+            "M14 17H5",
+            "M14 17a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z",
+            "M4 7a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z",
+        )
+    }
 }
 
 /**

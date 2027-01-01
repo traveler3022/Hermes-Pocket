@@ -134,6 +134,7 @@ internal fun InputBar(
     onRemoveAttachment: (PendingAttachment) -> Unit = {},
     activeModel: String? = null,
     onModelClick: () -> Unit = {},
+    controls: ComposerControlsState? = null,
     // Set when the assistant gesture opened the chat: start voice input once.
     voiceRequest: Any? = null,
     onVoiceRequestTaken: () -> Unit = {},
@@ -468,6 +469,7 @@ internal fun InputBar(
                         )
                     }
                 }
+                controls?.let { ComposerControlsButton(it) }
                 ComposerModelButton(activeModel = activeModel, onClick = onModelClick)
                 Spacer(Modifier.weight(1f))
                 // Mid-turn the agent is running. Two DIFFERENT things can be

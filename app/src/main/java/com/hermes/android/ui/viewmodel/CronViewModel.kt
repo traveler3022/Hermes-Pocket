@@ -42,9 +42,12 @@ class CronViewModel @Inject constructor(
     private val blueprints: CronBlueprints,
     private val cronJobs: CronJobs,
     private val cronWake: CronWake,
+    private val screenCache: com.hermes.android.domain.cache.ScreenCache,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(CronUiState())
+    private val _uiState = MutableStateFlow(
+        CronUiState(jobs = screenCache.get<List<CronJob>>("cron").orEmpty()),
+    )
     val uiState: StateFlow<CronUiState> = _uiState.asStateFlow()
 
     init {
@@ -53,12 +56,13 @@ class CronViewModel @Inject constructor(
 
     fun loadJobs() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true)
+            _uiState.value = _uiState.value.copy(isLoading = _uiState.value.jobs.isEmpty(), errorMessage = null)
             try {
                 // Paused jobs are left out unless asked for; a toggle would read as deletion.
                 val params = buildJsonObject { put("action", "list"); put("include_disabled", true) }
                 val result = gatewayClient.request(GatewayMethods.CRON_MANAGE, params.toMap())
                 val jobs = parseJobs(result)
+                screenCache.put("cron", jobs)
                 _uiState.value = _uiState.value.copy(
                     jobs = jobs,
                     isLoading = false,

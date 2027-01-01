@@ -43,7 +43,9 @@ import com.hermes.android.data.StorageCleaner
 import com.hermes.android.data.StorageFiles
 import com.hermes.android.data.StorageSpace
 import com.hermes.android.data.TaskRegistry
+import com.hermes.android.data.InMemoryScreenCacheRepository
 import com.hermes.android.data.speech.ReadAloudController
+import com.hermes.android.domain.cache.ScreenCache
 import com.hermes.android.domain.achievements.Achievements
 import com.hermes.android.domain.avatar.AgentAvatarStore
 import com.hermes.android.domain.session.ArchivedChats
@@ -270,4 +272,8 @@ abstract class DataModule {
     @Binds
     @Singleton
     abstract fun bindReadAloud(impl: ReadAloudController): ReadAloud
+
+    @Binds
+    @Singleton
+    abstract fun bindScreenCache(impl: InMemoryScreenCacheRepository): ScreenCache
 }
