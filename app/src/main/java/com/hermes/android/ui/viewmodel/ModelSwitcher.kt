@@ -62,11 +62,20 @@ class ModelSwitcher @Inject constructor(
      */
     suspend fun loadCatalog(liveSessionId: String? = null, refresh: Boolean = false): ModelCatalog {
         val sid = liveSessionId?.takeIf { it.isNotBlank() }
-        val params = buildJsonObject {
+        fun params(includeRefresh: Boolean) = buildJsonObject {
             if (sid != null) put("session_id", sid)
-            if (refresh) put("refresh", true)
+            if (includeRefresh) put("refresh", true)
         }.toMap()
-        val result = gatewayClient.request(GatewayMethods.MODEL_OPTIONS, params)
+        val result = try {
+            gatewayClient.request(GatewayMethods.MODEL_OPTIONS, params(refresh))
+        } catch (e: GatewayException) {
+            // Older gateways reject unknown `refresh` with 4000 (extra="forbid"); retry without it.
+            if (refresh && e.code == 4000) {
+                gatewayClient.request(GatewayMethods.MODEL_OPTIONS, params(false))
+            } else {
+                throw e
+            }
+        }
         val obj = result as? JsonObject
         fun text(key: String) = (obj?.get(key) as? JsonPrimitive)?.contentOrNull
         return ModelCatalog(parseModelOptions(result), text("model"), text("provider"))

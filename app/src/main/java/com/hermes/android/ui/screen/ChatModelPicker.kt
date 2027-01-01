@@ -115,7 +115,7 @@ internal fun ChatModelPicker(
             onReasoningLevelChange = onReasoningLevelChange,
             onDismiss = onDismissSheet,
             refreshing = state.refreshing,
-            onRefresh = viewModel::refresh,
+            onRefresh = { viewModel.refresh(chat.activeSessionId) },
         )
     }
 }

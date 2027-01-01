@@ -52,16 +52,20 @@ class ModelPickerViewModel @Inject constructor(
 
     /** The in-flight catalogue fetch; a newer [load] supersedes it so a slow stale reply can't land last. */
     private var loadJob: Job? = null
+    private var loadSeq: Long = 0
     private var loadingSessionId: String? = null
-    private var hasActiveLoad: Boolean = false
+    private var loadingForceRefresh: Boolean = false
+    private var lastRequestedSession: String? = null
 
-    /** One manual refresh in flight; the sheet's header button shows a spinner while it runs. */
-    private var refreshForce: Boolean = false
-
-    /** The last catalogue fetch that landed: its session and time, so reopening the sheet within [CATALOG_TTL_MS]
-     * uses the cached list and only a manual refresh (or age/session change) re-fetches. */
+    /** The last catalogue fetch that landed: its server, session and time, so reopening the sheet
+     * within [CATALOG_TTL_MS] serves the cached list without calling model.options again. */
     private var lastCatalogMs: Long = 0
     private var lastCatalogSession: String? = null
+    private var lastCatalogServer: String? = null
+    private var hasCachedCatalog: Boolean = false
+
+    /** Clock for TTL checks; overridden in unit tests. */
+    internal var nowMs: () -> Long = System::currentTimeMillis
 
     /** The server the shown stars belong to: a provider name only means something on its own server. */
     private var server: String = servers.current()
@@ -72,11 +76,21 @@ class ModelPickerViewModel @Inject constructor(
             servers.changes.collect { key ->
                 if (key == server) return@collect
                 server = key
+                invalidateCatalog()
                 useServer(key)
                 load(null)
             }
         }
         load(null)
+    }
+
+    private fun invalidateCatalog() {
+        hasCachedCatalog = false
+        lastCatalogMs = 0
+        lastCatalogSession = null
+        lastCatalogServer = null
+        pendingSwitch = null
+        _uiState.update { it.copy(models = emptyList(), activeModel = null, activeProvider = null) }
     }
 
     private fun favoritesKey(server: String) = "$KEY_FAVORITES@$server"
@@ -108,22 +122,33 @@ class ModelPickerViewModel @Inject constructor(
      * [liveSessionId]: the open chat — its running model is reported instead of config.yaml's default.
      * Re-fetches when the session changed, the catalogue is older than [CATALOG_TTL_MS], or a manual
      * [refresh] asked for it; otherwise serves the cached list (model.options is ~1s on every call).
+     * Only a manual [refresh] passes `refresh = true` to Hermes (re-probing providers takes ~6-8s).
      */
-    fun load(liveSessionId: String?) {
+    fun load(liveSessionId: String?, forceRefresh: Boolean = false) {
         val sid = liveSessionId?.takeIf { it.isNotBlank() }
-        if (hasActiveLoad && loadJob?.isActive == true && loadingSessionId == sid && !refreshForce) return
-        val refreshNow = refreshForce || sid != lastCatalogSession ||
-            System.currentTimeMillis() - lastCatalogMs > CATALOG_TTL_MS
-        _uiState.update { it.copy(isLoading = true, refreshing = refreshNow) }
+        lastRequestedSession = sid
+        if (loadJob?.isActive == true && loadingSessionId == sid && (!forceRefresh || loadingForceRefresh)) return
+        val cacheFresh = !forceRefresh &&
+            hasCachedCatalog &&
+            _uiState.value.models.isNotEmpty() &&
+            lastCatalogServer == server &&
+            lastCatalogSession == sid &&
+            (nowMs() - lastCatalogMs) in 0..CATALOG_TTL_MS
+        if (cacheFresh) return
         loadJob?.cancel()
+        val seq = ++loadSeq
         loadingSessionId = sid
-        hasActiveLoad = true
+        loadingForceRefresh = forceRefresh
         val catalogServer = server
+        _uiState.update { it.copy(isLoading = true, refreshing = forceRefresh) }
         loadJob = viewModelScope.launch {
             try {
-                val catalog = modelSwitcher.loadCatalog(sid, refresh = refreshNow)
-                lastCatalogMs = System.currentTimeMillis()
+                val catalog = modelSwitcher.loadCatalog(sid, refresh = forceRefresh)
+                if (seq != loadSeq || catalogServer != server) return@launch
+                lastCatalogMs = nowMs()
                 lastCatalogSession = sid
+                lastCatalogServer = catalogServer
+                hasCachedCatalog = catalog.models.isNotEmpty()
                 adoptLegacyFavorites(catalogServer, catalog.models)
                 _uiState.update { state ->
                     // A queued mid-turn pick isn't on the agent yet, and config.yaml's
@@ -141,19 +166,20 @@ class ModelPickerViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Timber.w(e, "[ModelPicker] Failed to load models")
-                _uiState.update { it.copy(isLoading = false, refreshing = false) }
+                if (seq == loadSeq) {
+                    _uiState.update { it.copy(isLoading = false, refreshing = false) }
+                }
             } finally {
-                refreshForce = false
-                if (loadingSessionId == sid) hasActiveLoad = false
+                if (seq == loadSeq) {
+                    loadingForceRefresh = false
+                }
             }
         }
     }
 
     /** Manual "Refresh" from the sheet header: busts Hermes' catalogue cache and re-fetches. */
-    fun refresh() {
-        // Refresh whatever the sheet was last showing (the open chat if it had one).
-        refreshForce = true
-        load(loadingSessionId?.takeIf { it.isNotBlank() } ?: lastCatalogSession)
+    fun refresh(liveSessionId: String? = lastRequestedSession) {
+        load(liveSessionId, forceRefresh = true)
     }
 
     /** [confirmed]: re-send of a pick the user confirmed ([confirmSwitch]). */
@@ -226,8 +252,8 @@ class ModelPickerViewModel @Inject constructor(
         }
     }
 
-    private companion object {
-        const val KEY_FAVORITES = "favorite_models"
+    internal companion object {
+        private const val KEY_FAVORITES = "favorite_models"
 
         /** Re-fetch the catalogue when the last fetch is older than this (ms). */
         const val CATALOG_TTL_MS = 5 * 60_000L
